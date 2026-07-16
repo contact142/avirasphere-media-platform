@@ -1,0 +1,17 @@
+{
+  "name": "@avirasphere/source-ingestion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@avirasphere/shadow-persistence": "*",
+    "@avirasphere/shadow-service": "*"
+  },
+  "devDependencies": {
+    "@avirasphere/synthetic-data": "*"
+  }
+}

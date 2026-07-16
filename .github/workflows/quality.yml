@@ -1,0 +1,38 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm audit --audit-level=high
+      - name: Write audit summary
+        if: always()
+        run: |
+          {
+            echo "## Avirasphere quality audit"
+            echo
+            echo "- Trigger: \`${{ github.event_name }}\`"
+            echo "- Scope: type checks, unit tests, production build, and high-severity dependency audit"
+            echo "- Mutations: none"
+            echo "- Deployment access: none"
+          } >> "$GITHUB_STEP_SUMMARY"

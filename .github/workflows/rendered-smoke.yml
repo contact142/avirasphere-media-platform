@@ -1,0 +1,27 @@
+name: Rendered staging smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rendered-smoke:
+    if: ${{ vars.AVIRASPHERE_STAGING_URL != '' && vars.AVIRASPHERE_STAGING_ALLOWED_HOST != '' && vars.FIRECRAWL_API_URL != '' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    env:
+      AVIRASPHERE_STAGING_URL: ${{ vars.AVIRASPHERE_STAGING_URL }}
+      AVIRASPHERE_STAGING_ALLOWED_HOST: ${{ vars.AVIRASPHERE_STAGING_ALLOWED_HOST }}
+      FIRECRAWL_API_URL: ${{ vars.FIRECRAWL_API_URL }}
+      FIRECRAWL_API_TOKEN: ${{ secrets.FIRECRAWL_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run readiness:rendered

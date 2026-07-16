@@ -1,0 +1,22 @@
+{
+  "name": "@avirasphere/readiness-audit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "run": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@avirasphere/shadow-service": "*",
+    "better-sqlite3": "12.11.1"
+  },
+  "devDependencies": {
+    "@avirasphere/shadow-persistence": "*",
+    "@avirasphere/synthetic-data": "*"
+  }
+}

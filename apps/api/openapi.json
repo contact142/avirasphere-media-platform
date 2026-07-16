@@ -1,0 +1,553 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Avirasphere synthetic shadow API",
+    "version": "0.4.0",
+    "description": "Localhost-only, synthetic, GET/HEAD-only contract. A private local gateway token protects reads; tenant and role headers are injected by that gateway."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:5174",
+      "description": "Local synthetic shadow process"
+    }
+  ],
+  "paths": {
+    "/api/healthz": {
+      "get": {
+        "operationId": "getShadowHealth",
+        "summary": "Read local shadow API health",
+        "responses": {
+          "200": {
+            "description": "Synthetic read boundary is available",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/inventory": {
+      "get": {
+        "operationId": "listShadowInventory",
+        "summary": "List a verified tenant shadow snapshot",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/QueueFilter" }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 120 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only inventory projection",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InventoryList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/inventory/{itemId}": {
+      "get": {
+        "operationId": "getShadowInventoryItem",
+        "summary": "Read one item from a tenant shadow snapshot",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/ItemPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only inventory item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["tenantId", "mode", "writesEnabled", "item"],
+                  "properties": {
+                    "tenantId": { "type": "string" },
+                    "mode": { "const": "shadow" },
+                    "writesEnabled": { "const": false },
+                    "item": { "$ref": "#/components/schemas/InventoryItem" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/media-manifests": {
+      "get": {
+        "operationId": "listShadowMediaManifests",
+        "summary": "List current synthetic media revision evidence",
+        "description": "Returns validated metadata evidence only. This shadow contract intentionally contains no object keys, URLs, checksums, byte counts, or production media delivery claims.",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only current media manifest evidence",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MediaManifestList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/ingestion-runs": {
+      "get": {
+        "operationId": "listShadowIngestionRuns",
+        "summary": "List immutable read-only ingestion attempts",
+        "description": "Returns categorical attempt outcomes and bounded counts only. Raw upstream exceptions, payloads, credentials, and customer data are not stored in this ledger.",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" },
+          {
+            "name": "outcome",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/IngestionRunOutcome" }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["asc", "desc"], "default": "asc" }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 512 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only ingestion-run page",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/IngestionRunList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/workflow-events": {
+      "get": {
+        "operationId": "listShadowWorkflowEvents",
+        "summary": "List immutable source-observation events",
+        "description": "Returns evidence observed from imported snapshots. Events do not command workflow transitions or infer that a missing item is sold.",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" },
+          {
+            "name": "itemId",
+            "in": "query",
+            "schema": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 512 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only workflow observation page",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowEventList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/reconciliation": {
+      "get": {
+        "operationId": "getShadowReconciliation",
+        "summary": "Read source reconciliation health",
+        "security": [{ "localGatewayBearer": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantPath" },
+          { "$ref": "#/components/parameters/TenantScope" },
+          { "$ref": "#/components/parameters/ReadRole" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deterministic reconciliation report",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Reconciliation" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "localGatewayBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Ignored local token file shared only by the API and Vite gateway. This is not the production identity model."
+      }
+    },
+    "parameters": {
+      "TenantPath": {
+        "name": "tenantId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" }
+      },
+      "ItemPath": {
+        "name": "itemId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" }
+      },
+      "TenantScope": {
+        "name": "x-avirasphere-tenant",
+        "in": "header",
+        "required": true,
+        "description": "Injected by the trusted local gateway; browser-supplied values are removed.",
+        "schema": { "type": "string" }
+      },
+      "ReadRole": {
+        "name": "x-avirasphere-role",
+        "in": "header",
+        "required": true,
+        "description": "Injected by the trusted local gateway; browser-supplied values are removed.",
+        "schema": { "type": "string", "enum": ["viewer", "operator", "auditor"] }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "Read boundary rejected the request",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": ["service", "status", "mode", "writesEnabled"],
+        "properties": {
+          "service": { "const": "avirasphere-shadow-api" },
+          "status": { "const": "ok" },
+          "mode": { "const": "synthetic-shadow" },
+          "writesEnabled": { "const": false }
+        },
+        "additionalProperties": false
+      },
+      "QueueFilter": {
+        "type": "string",
+        "enum": ["all", "capture", "in_progress", "review", "ready", "live", "issues"],
+        "default": "all"
+      },
+      "InventoryState": {
+        "type": "string",
+        "enum": ["capture_needed", "uploading", "processing", "review_required", "ready", "live", "failed", "sold", "archived"]
+      },
+      "QualityFinding": {
+        "type": "object",
+        "required": ["code", "label", "severity", "detail"],
+        "properties": {
+          "code": { "type": "string" },
+          "label": { "type": "string" },
+          "severity": { "type": "string", "enum": ["pass", "notice", "blocker"] },
+          "detail": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "PublishCheck": {
+        "type": "object",
+        "required": ["id", "label", "passed", "detail"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "detail": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "InventoryItem": {
+        "type": "object",
+        "required": ["id", "stockNumber", "vin", "year", "make", "model", "trim", "color", "state", "syncHealth", "assignee", "updatedLabel", "progress", "frameCount", "qualityScore", "currentRevision", "publicVariant", "findings", "publishChecks"],
+        "properties": {
+          "id": { "type": "string" },
+          "stockNumber": { "type": "string" },
+          "vin": { "type": "string" },
+          "year": { "type": "integer" },
+          "make": { "type": "string" },
+          "model": { "type": "string" },
+          "trim": { "type": "string" },
+          "color": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/InventoryState" },
+          "syncHealth": { "type": "string", "enum": ["healthy", "stale", "conflict"] },
+          "assignee": { "type": ["string", "null"] },
+          "updatedLabel": { "type": "string" },
+          "progress": { "type": "number", "minimum": 0, "maximum": 100 },
+          "frameCount": { "type": "integer", "minimum": 0 },
+          "qualityScore": { "type": ["number", "null"] },
+          "currentRevision": { "type": ["integer", "null"] },
+          "publicVariant": { "type": "string", "enum": ["original", "processed"] },
+          "findings": { "type": "array", "items": { "$ref": "#/components/schemas/QualityFinding" } },
+          "publishChecks": { "type": "array", "items": { "$ref": "#/components/schemas/PublishCheck" } }
+        },
+        "additionalProperties": false
+      },
+      "InventoryList": {
+        "type": "object",
+        "required": ["tenantId", "sourceId", "sourceCursor", "observedAt", "mode", "writesEnabled", "total", "matched", "items"],
+        "properties": {
+          "tenantId": { "type": "string" },
+          "sourceId": { "type": "string" },
+          "sourceCursor": { "type": "string" },
+          "observedAt": { "type": "string", "format": "date-time" },
+          "mode": { "const": "shadow" },
+          "writesEnabled": { "const": false },
+          "total": { "type": "integer", "minimum": 0 },
+          "matched": { "type": "integer", "minimum": 0 },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/InventoryItem" } }
+        },
+        "additionalProperties": false
+      },
+      "MediaAssetEvidence": {
+        "type": "object",
+        "required": ["id", "kind", "status", "assetCount", "width", "height", "deliveryClass"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+          "kind": {
+            "type": "string",
+            "enum": ["original_frame_set", "processed_frame_set", "poster", "still_gallery"]
+          },
+          "status": { "type": "string", "enum": ["missing", "pending", "ready", "failed"] },
+          "assetCount": { "type": "integer", "minimum": 0, "maximum": 10000 },
+          "width": { "type": ["integer", "null"], "minimum": 1, "maximum": 32768 },
+          "height": { "type": ["integer", "null"], "minimum": 1, "maximum": 32768 },
+          "deliveryClass": { "const": "procedural_fixture" }
+        },
+        "additionalProperties": false
+      },
+      "MediaRevisionManifest": {
+        "type": "object",
+        "required": ["schemaVersion", "id", "tenantId", "itemId", "revision", "status", "publicVariant", "sourceImmutable", "assets", "observedAt"],
+        "properties": {
+          "schemaVersion": { "const": 1 },
+          "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+          "tenantId": { "type": "string", "maxLength": 63 },
+          "itemId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+          "revision": { "type": ["integer", "null"], "minimum": 1 },
+          "status": {
+            "type": "string",
+            "enum": ["draft", "validating", "ready", "published", "superseded", "rejected"]
+          },
+          "publicVariant": { "type": "string", "enum": ["original", "processed"] },
+          "sourceImmutable": { "const": true },
+          "assets": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "$ref": "#/components/schemas/MediaAssetEvidence" }
+          },
+          "observedAt": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "MediaManifestList": {
+        "type": "object",
+        "required": ["tenantId", "mode", "writesEnabled", "manifests"],
+        "properties": {
+          "tenantId": { "type": "string" },
+          "mode": { "const": "shadow" },
+          "writesEnabled": { "const": false },
+          "manifests": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": { "$ref": "#/components/schemas/MediaRevisionManifest" }
+          }
+        },
+        "additionalProperties": false
+      },
+      "IngestionRunOutcome": {
+        "type": "string",
+        "enum": ["imported", "unchanged", "blocked", "rejected", "failed", "cancelled"]
+      },
+      "IngestionRun": {
+        "type": "object",
+        "required": ["id", "tenantId", "adapterId", "sourceId", "sourceCursor", "outcome", "reconciliationStatus", "recordCount", "issueCount", "errorCode", "occurredAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "tenantId": { "type": "string" },
+          "adapterId": { "type": "string", "maxLength": 200 },
+          "sourceId": { "type": "string", "maxLength": 200 },
+          "sourceCursor": { "type": ["string", "null"], "maxLength": 512 },
+          "outcome": { "$ref": "#/components/schemas/IngestionRunOutcome" },
+          "reconciliationStatus": {
+            "type": ["string", "null"],
+            "enum": ["healthy", "degraded", "blocked", null]
+          },
+          "recordCount": { "type": ["integer", "null"], "minimum": 0 },
+          "issueCount": { "type": ["integer", "null"], "minimum": 0 },
+          "errorCode": {
+            "type": ["string", "null"],
+            "enum": ["reconciliation_blocked", "source_boundary_rejected", "source_read_failed", "snapshot_import_failed", "cancelled", null]
+          },
+          "occurredAt": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "IngestionRunList": {
+        "type": "object",
+        "required": ["tenantId", "mode", "writesEnabled", "runs", "nextCursor"],
+        "properties": {
+          "tenantId": { "type": "string" },
+          "mode": { "const": "shadow" },
+          "writesEnabled": { "const": false },
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/IngestionRun" } },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "WorkflowEvent": {
+        "type": "object",
+        "required": ["id", "tenantId", "itemId", "eventType", "fromValue", "toValue", "sourceCursor", "occurredAt", "actor"],
+        "properties": {
+          "id": { "type": "string" },
+          "tenantId": { "type": "string" },
+          "itemId": { "type": "string" },
+          "eventType": {
+            "type": "string",
+            "enum": ["inventory_observed", "workflow_state_observed", "sync_health_observed", "inventory_missing_from_snapshot"]
+          },
+          "fromValue": { "type": ["string", "null"] },
+          "toValue": { "type": ["string", "null"] },
+          "sourceCursor": { "type": "string" },
+          "occurredAt": { "type": "string", "format": "date-time" },
+          "actor": { "type": "string", "maxLength": 120 }
+        },
+        "additionalProperties": false
+      },
+      "WorkflowEventList": {
+        "type": "object",
+        "required": ["tenantId", "mode", "writesEnabled", "events", "nextCursor"],
+        "properties": {
+          "tenantId": { "type": "string" },
+          "mode": { "const": "shadow" },
+          "writesEnabled": { "const": false },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/WorkflowEvent" } },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "ReconciliationIssue": {
+        "type": "object",
+        "required": ["code", "severity", "itemIds", "detail"],
+        "properties": {
+          "code": { "type": "string", "enum": ["duplicate_stock", "duplicate_vin", "invalid_identity", "source_conflict", "stale_source"] },
+          "severity": { "type": "string", "enum": ["warning", "blocker"] },
+          "itemIds": { "type": "array", "items": { "type": "string" } },
+          "detail": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Reconciliation": {
+        "type": "object",
+        "required": ["tenantId", "sourceId", "sourceCursor", "observedAt", "mode", "writesEnabled", "status", "recordCount", "activeCount", "staleCount", "conflictCount", "qualityBlockerCount", "countsByState", "issues"],
+        "properties": {
+          "tenantId": { "type": "string" },
+          "sourceId": { "type": "string" },
+          "sourceCursor": { "type": "string" },
+          "observedAt": { "type": "string", "format": "date-time" },
+          "mode": { "const": "shadow" },
+          "writesEnabled": { "const": false },
+          "status": { "type": "string", "enum": ["healthy", "degraded", "blocked"] },
+          "recordCount": { "type": "integer", "minimum": 0 },
+          "activeCount": { "type": "integer", "minimum": 0 },
+          "staleCount": { "type": "integer", "minimum": 0 },
+          "conflictCount": { "type": "integer", "minimum": 0 },
+          "qualityBlockerCount": { "type": "integer", "minimum": 0 },
+          "countsByState": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/ReconciliationIssue" } }
+        },
+        "additionalProperties": false
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["type", "title", "status", "code", "detail", "requestId"],
+        "properties": {
+          "type": { "const": "about:blank" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": { "type": "string" },
+          "detail": { "type": "string" },
+          "requestId": { "type": "string", "format": "uuid" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}
