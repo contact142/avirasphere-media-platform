@@ -10,10 +10,12 @@ import { angleForFrame, frameFromPointerDelta, normalizeFrame } from "./spin";
 export interface SpinViewerProps {
   readonly frame: number;
   readonly frameCount?: number;
+  readonly frameUrls?: readonly string[];
   readonly variant?: "original" | "processed";
   readonly onFrameChange: (frame: number) => void;
   readonly ariaLabel?: string;
   readonly className?: string;
+  readonly showControls?: boolean;
 }
 
 interface DragState {
@@ -145,18 +147,22 @@ function drawSyntheticVehicle(
 
 export function SpinViewer({
   frame,
-  frameCount = 64,
+  frameCount: requestedFrameCount = 64,
+  frameUrls,
   variant = "processed",
   onFrameChange,
   ariaLabel = "Interactive 360 degree vehicle spin",
   className = "",
+  showControls = true,
 }: SpinViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const frameCount = frameUrls?.length || requestedFrameCount;
   const normalizedFrame = normalizeFrame(frame, frameCount);
 
   const draw = useCallback(() => {
+    if (frameUrls?.length) return;
     const canvas = canvasRef.current;
     const stage = stageRef.current;
     if (!canvas || !stage) return;
@@ -199,7 +205,7 @@ export function SpinViewer({
     }
 
     drawSyntheticVehicle(context, width, height, angleForFrame(normalizedFrame, frameCount), variant);
-  }, [frameCount, normalizedFrame, variant]);
+  }, [frameCount, frameUrls, normalizedFrame, variant]);
 
   useEffect(() => {
     draw();
@@ -209,6 +215,17 @@ export function SpinViewer({
     observer.observe(stage);
     return () => observer.disconnect();
   }, [draw]);
+
+  useEffect(() => {
+    if (!frameUrls?.length || typeof Image === "undefined") return;
+    const offsets = [-2, -1, 1, 2];
+    const images = offsets.map((offset) => {
+      const image = new Image();
+      image.src = frameUrls[normalizeFrame(normalizedFrame + offset, frameCount)] ?? "";
+      return image;
+    });
+    return () => images.forEach((image) => { image.src = ""; });
+  }, [frameCount, frameUrls, normalizedFrame]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const stage = stageRef.current;
@@ -266,9 +283,11 @@ export function SpinViewer({
         onPointerCancel={endDrag}
         onKeyDown={onKeyDown}
       >
-        <canvas ref={canvasRef} aria-hidden="true" />
+        {frameUrls?.length
+          ? <img className="spin-viewer__frame" src={frameUrls[normalizedFrame]} alt="" draggable={false} />
+          : <canvas ref={canvasRef} aria-hidden="true" />}
         <div className="spin-viewer__topline" aria-hidden="true">
-          <span>{variant === "processed" ? "Centered derivative" : "Source frames"}</span>
+          <span>{frameUrls?.length ? "Vehicle walkaround" : variant === "processed" ? "Centered derivative" : "Source frames"}</span>
           <span>{frameCount} frames</span>
         </div>
         <div className="spin-viewer__hint" aria-hidden="true">
@@ -276,7 +295,7 @@ export function SpinViewer({
           Drag to rotate
         </div>
       </div>
-      <div className="spin-viewer__controls">
+      {showControls && <div className="spin-viewer__controls">
         <button
           type="button"
           className="spin-viewer__step"
@@ -304,7 +323,7 @@ export function SpinViewer({
         >
           →
         </button>
-      </div>
+      </div>}
     </section>
   );
 }

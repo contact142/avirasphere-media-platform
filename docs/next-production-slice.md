@@ -49,12 +49,15 @@ Completed locally with synthetic data:
 - an opt-in `npm run readiness:rendered` staging smoke check that uses Firecrawl only with an exact HTTPS staging-host allowlist, a secret API token, and rendered read-only boundary markers; and
 - API failure/retry behavior that never renders an unverified replacement;
 - explicit read-only refresh that preserves the last verified snapshot when any envelope fails validation.
+- local preview of operator-selected panoramas, photos, and videos, with bounded MIME/size/count validation.
+- authenticated VPS ingestion for stitched equirectangular JPEGs, flat JPEG/PNG images, and MP4/MOV vehicle spins; immutable filesystem source preservation; generated web/spin derivatives; inventory-linked public metadata; and interactive share/embed URLs.
+- optional, explicitly confirmed Google Street View OAuth/Places/resumable-publication integration for eligible hosted panoramas; workflow, authoritative inventory, CRM, and dealer-website mutations remain absent.
 
 Still required before any Dykes connection:
 
 - production user/service authentication and server-derived tenant authorization;
 - approved infrastructure and secret-management boundaries.
-- real immutable object storage, checksummed media bytes, signed/public delivery locators, and a separately privacy-reviewed public manifest contract; the current manifest is metadata evidence only.
+- production object storage, resumable/multipart source upload into Avirasphere, signed/private delivery where required, retention/backup policy, and a separately privacy-reviewed public manifest contract. Google's outbound Street View upload is resumable, but the current VPS filesystem ingestion service remains a staging proof.
 - deployment-owned HTML CSP, TLS/HSTS, cache, and edge-header policy tested against the chosen host.
 - a named operator review of the readiness report plus the separately owned identity, source, media, command/publish, staging, monitoring, backup, and rollback gates; the auditor never grants deployment permission.
 
@@ -113,10 +116,11 @@ Publishing remains blocked until an operator separately authorizes production mu
 
 - No authoritative Dykes source contract is connected.
 - No Dykes website repository or embed owner is present in this workspace.
-- A local synthetic read API and disposable snapshot database exist; no production API/database, queue, object storage, trusted authentication, CRM, or deployment boundary exists.
-- Synthetic manifest metadata now exercises revision and fallback states, but no real media bytes, object keys, checksums, public URLs, or CDN origin exist.
+- A local synthetic read API and disposable snapshot database exist; the VPS panorama service is isolated staging storage, not a production database, queue, object store, or trusted user-identity boundary.
+- Uploaded sources are password-protected and derivatives have public URLs, but there is no CDN, backup/retention policy, resumable inbound source upload, moderation, or production signed-delivery model yet.
 - No approved real vehicle media has been imported.
-- No production mutation or publish authorization has been granted by this implementation work.
+- Tour Studio proves authenticated immutable panorama/image/spin creation and separately authorized Google Street View submission. Production promotion still requires trusted identity, tenant authorization, object storage, resumable inbound ingestion, durable processing jobs, moderation, backup, and retention policy.
+- No authoritative Dykes workflow, inventory, CRM, or dealer-website mutation authorization has been granted by this implementation work; Google publication authority is separately provided by the connected Google account and reconfirmed per request.
 - The current reconciliation contains deliberate synthetic stale/conflict blockers and is test evidence only; a separately authorized Dykes shadow cohort must reconcile healthy before promotion.
 
 Until those blockers are resolved, this repository should remain a synthetic product and interaction foundation.

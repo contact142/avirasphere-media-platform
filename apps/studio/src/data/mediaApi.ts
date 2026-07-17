@@ -1,0 +1,383 @@
+import type { InventoryItem } from "@avirasphere/contracts";
+
+export interface TourView {
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly fov: number;
+}
+
+export type TourSceneKind = "panorama" | "spin" | "image";
+
+export interface TourHotspot {
+  readonly id: string;
+  readonly kind: "link" | "info";
+  readonly label: string;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly targetSceneId?: string;
+  readonly description?: string;
+  readonly actionUrl?: string;
+  readonly openInNewWindow?: boolean;
+  readonly style?: "white" | "black" | "accent" | "glass";
+}
+
+export interface TourScene {
+  readonly id: string;
+  readonly title: string;
+  readonly order: number;
+  readonly createdAt: string;
+  readonly width: number;
+  readonly height: number;
+  readonly byteSize: number;
+  readonly previewUrl: string;
+  readonly kind?: TourSceneKind;
+  readonly frameUrls?: readonly string[];
+  readonly frameCount?: number;
+  readonly durationSeconds?: number;
+  readonly initialView: TourView;
+  readonly north: number;
+  readonly hotspots: readonly TourHotspot[];
+}
+
+export interface GooglePublishedPhoto {
+  readonly sceneId: string;
+  readonly photoId: string;
+  readonly shareLink: string;
+  readonly mapsPublishStatus: string;
+  readonly publishedAt: string;
+}
+
+export interface GooglePublication {
+  readonly status: "publishing" | "partial" | "submitted";
+  readonly placeId: string;
+  readonly placeName: string;
+  readonly formattedAddress: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly updatedAt: string;
+  readonly photos: readonly GooglePublishedPhoto[];
+  readonly errorCode?: string;
+}
+
+export interface TourRecord {
+  readonly id: string;
+  readonly title: string;
+  readonly inventoryItemId: string;
+  readonly stockNumber: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly publishedAt: string | null;
+  readonly status: "draft" | "published";
+  readonly hasUnpublishedChanges: boolean;
+  readonly accent: string;
+  readonly autoRotate: boolean;
+  readonly sceneRibbon: boolean;
+  readonly initialSceneId: string | null;
+  readonly coverUrl: string | null;
+  readonly shareUrl: string;
+  readonly embedUrl: string;
+  readonly scenes: readonly TourScene[];
+  readonly googlePublication?: GooglePublication;
+  readonly legacy?: boolean;
+  readonly revisionId?: string;
+}
+
+export interface TourUpdate {
+  readonly title: string;
+  readonly accent: string;
+  readonly autoRotate: boolean;
+  readonly sceneRibbon: boolean;
+  readonly initialSceneId: string | null;
+  readonly scenes: readonly Pick<TourScene, "id" | "title" | "order" | "initialView" | "north" | "hotspots">[];
+}
+
+interface TourListResponse {
+  readonly items: readonly TourRecord[];
+}
+
+export interface PanoramaRecord {
+  readonly id: string;
+  readonly inventoryItemId: string;
+  readonly stockNumber: string;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly width: number;
+  readonly height: number;
+  readonly byteSize: number;
+  readonly previewUrl: string;
+  readonly shareUrl: string;
+  readonly embedUrl: string;
+  readonly tour?: TourConfig;
+}
+
+export interface TourConfig {
+  readonly accent: string;
+  readonly autoRotate: boolean;
+  readonly hotspots: readonly { readonly id: string; readonly label: string; readonly x: number; readonly y: number }[];
+}
+
+interface PanoramaListResponse {
+  readonly items: readonly PanoramaRecord[];
+}
+
+interface ApiProblem {
+  readonly code?: string;
+  readonly message?: string;
+}
+
+export class MediaApiError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+export const maximumPanoramaBytes = 200 * 1024 * 1024;
+export const maximumSpinBytes = 500 * 1024 * 1024;
+
+export function panoramaFileIssue(file: File): string | null {
+  if (file.size <= 0) return "is empty";
+  if (file.size > maximumPanoramaBytes) return "is larger than 200 MB";
+  const hasJpegName = /\.jpe?g$/i.test(file.name);
+  const hasJpegType = file.type === "image/jpeg" || file.type === "image/jpg";
+  if (!hasJpegType && !(file.type === "" && hasJpegName)) return "is not a JPEG";
+  return null;
+}
+
+export function sceneFileIssue(file: File, kind: TourSceneKind): string | null {
+  if (kind === "panorama") return panoramaFileIssue(file);
+  if (file.size <= 0) return "is empty";
+  if (kind === "spin") {
+    if (file.size > maximumSpinBytes) return "is larger than 500 MB";
+    const videoName = /\.(mp4|mov)$/i.test(file.name);
+    const videoType = file.type === "video/mp4" || file.type === "video/quicktime";
+    if (!videoType && !(file.type === "" && videoName)) return "is not an MP4 or MOV video";
+    return null;
+  }
+  if (file.size > maximumPanoramaBytes) return "is larger than 200 MB";
+  const imageName = /\.(jpe?g|png)$/i.test(file.name);
+  const imageType = file.type === "image/jpeg" || file.type === "image/jpg" || file.type === "image/png";
+  if (!imageType && !(file.type === "" && imageName)) return "is not a JPEG or PNG image";
+  return null;
+}
+
+export function sceneAccept(kind: TourSceneKind): string {
+  if (kind === "spin") return "video/mp4,video/quicktime,.mp4,.mov";
+  if (kind === "image") return "image/jpeg,image/png,.jpg,.jpeg,.png";
+  return "image/jpeg,.jpg,.jpeg";
+}
+
+function sceneContentType(file: File, kind: TourSceneKind): string {
+  if (kind === "spin") return file.type === "video/quicktime" || /\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4";
+  if (kind === "image" && (file.type === "image/png" || /\.png$/i.test(file.name))) return "image/png";
+  return "image/jpeg";
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({})) as T & ApiProblem;
+  if (!response.ok) {
+    throw new MediaApiError(body.code ?? "media_api_error", body.message ?? "The tour request failed.");
+  }
+  return body;
+}
+
+function jsonHeaders(uploadKey: string): Record<string, string> {
+  return {
+    accept: "application/json",
+    authorization: `Bearer ${uploadKey}`,
+    "content-type": "application/json",
+  };
+}
+
+export async function listTours(signal?: AbortSignal): Promise<readonly TourRecord[]> {
+  const response = await fetch("/api/v1/media/tours", { headers: { accept: "application/json" }, signal });
+  return (await parseResponse<TourListResponse>(response)).items;
+}
+
+export async function getTour(id: string, signal?: AbortSignal): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}`, {
+    headers: { accept: "application/json" },
+    signal,
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function getPublicTour(id: string, signal?: AbortSignal): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/public`, {
+    headers: { accept: "application/json" },
+    signal,
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function createTour(title: string, stockNumber: string, uploadKey: string): Promise<TourRecord> {
+  const inventoryItemId = stockNumber.trim().replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 80);
+  const response = await fetch("/api/v1/media/tours", {
+    method: "POST",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify({ title: title.trim(), stockNumber: stockNumber.trim(), inventoryItemId }),
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function uploadTourScene(
+  tourId: string,
+  file: File,
+  uploadKey: string,
+  title = file.name.replace(/\.[^.]+$/, ""),
+  kind: TourSceneKind = "panorama",
+): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(tourId)}/scenes`, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      authorization: `Bearer ${uploadKey}`,
+      "content-type": sceneContentType(file, kind),
+      "x-original-filename": encodeURIComponent(file.name),
+      "x-scene-title": encodeURIComponent(title),
+      "x-scene-kind": kind,
+    },
+    body: file,
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export interface GoogleConnectionStatus {
+  readonly configured: boolean;
+  readonly connected: boolean;
+  readonly missing: readonly string[];
+  readonly redirectUri: string;
+  readonly expiresAt: string | null;
+  readonly scope: string;
+}
+
+export interface GooglePlace {
+  readonly id: string;
+  readonly displayName: string;
+  readonly formattedAddress: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly googleMapsUri: string;
+}
+
+export async function getGoogleConnectionStatus(uploadKey: string, signal?: AbortSignal): Promise<GoogleConnectionStatus> {
+  const response = await fetch("/api/v1/media/google/status", {
+    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    signal,
+  });
+  return parseResponse<GoogleConnectionStatus>(response);
+}
+
+export async function beginGoogleConnection(uploadKey: string): Promise<string> {
+  const response = await fetch("/api/v1/media/google/oauth/start", {
+    method: "POST",
+    headers: jsonHeaders(uploadKey),
+    body: "{}",
+  });
+  return (await parseResponse<{ authorizationUrl: string }>(response)).authorizationUrl;
+}
+
+export async function disconnectGoogle(uploadKey: string): Promise<void> {
+  const response = await fetch("/api/v1/media/google/oauth", {
+    method: "DELETE",
+    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+  });
+  if (!response.ok) await parseResponse<never>(response);
+}
+
+export async function searchGooglePlaces(query: string, uploadKey: string, signal?: AbortSignal): Promise<readonly GooglePlace[]> {
+  const response = await fetch("/api/v1/media/google/places", {
+    method: "POST",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify({ query }),
+    signal,
+  });
+  return (await parseResponse<{ places: readonly GooglePlace[] }>(response)).places;
+}
+
+export async function publishTourToGoogle(tourId: string, place: GooglePlace, uploadKey: string): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(tourId)}/google/publish`, {
+    method: "POST",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify({
+      confirmed: true,
+      placeId: place.id,
+      placeName: place.displayName,
+      formattedAddress: place.formattedAddress,
+      latitude: place.latitude,
+      longitude: place.longitude,
+    }),
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function updateTour(id: string, update: TourUpdate, uploadKey: string): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify(update),
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function publishTour(id: string, uploadKey: string): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/publish`, {
+    method: "POST",
+    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function cloneTour(id: string, uploadKey: string): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/clone`, {
+    method: "POST",
+    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+  });
+  return parseResponse<TourRecord>(response);
+}
+
+export async function archiveTour(id: string, uploadKey: string): Promise<void> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+  });
+  if (!response.ok) await parseResponse<never>(response);
+}
+
+export async function listPanoramas(inventoryItemId: string, signal?: AbortSignal): Promise<readonly PanoramaRecord[]> {
+  const response = await fetch(`/api/v1/media/panoramas?inventoryItemId=${encodeURIComponent(inventoryItemId)}`, {
+    headers: { accept: "application/json" },
+    signal,
+  });
+  return (await parseResponse<PanoramaListResponse>(response)).items;
+}
+
+export async function getPanorama(id: string, signal?: AbortSignal): Promise<PanoramaRecord> {
+  const response = await fetch(`/api/v1/media/panoramas/${encodeURIComponent(id)}`, {
+    headers: { accept: "application/json" },
+    signal,
+  });
+  return parseResponse<PanoramaRecord>(response);
+}
+
+export async function uploadPanorama(
+  file: File,
+  item: InventoryItem,
+  uploadKey: string,
+  title: string,
+  tour: TourConfig,
+): Promise<PanoramaRecord> {
+  const response = await fetch("/api/v1/media/panoramas", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${uploadKey}`,
+      "content-type": "image/jpeg",
+      "x-inventory-item-id": item.id,
+      "x-stock-number": item.stockNumber,
+      "x-original-filename": encodeURIComponent(file.name),
+      "x-panorama-title": encodeURIComponent(title.trim()),
+      "x-tour-config": encodeURIComponent(JSON.stringify(tour)),
+    },
+    body: file,
+  });
+  return parseResponse<PanoramaRecord>(response);
+}

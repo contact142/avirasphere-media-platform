@@ -1,226 +1,325 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
-import type { MediaAssetKind, MediaRevisionManifest } from "@avirasphere/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { PublicViewer } from "./components/PublicViewer";
-import { LocalFixtureInventorySource } from "./data/inventorySource";
+import type { TourRecord, TourScene } from "./data/mediaApi";
 
-function failManifestAssets(
-  manifest: MediaRevisionManifest,
-  kinds: readonly MediaAssetKind[],
-): MediaRevisionManifest {
+const tourId = "11111111-1111-4111-8111-111111111111";
+const sceneAId = "22222222-2222-4222-8222-222222222222";
+const sceneBId = "33333333-3333-4333-8333-333333333333";
+const uploadKey = "test-upload-key-with-32-characters";
+
+function scene(id: string, title: string, order: number): TourScene {
   return {
-    ...manifest,
-    assets: manifest.assets.map((asset) =>
-      kinds.includes(asset.kind)
-        ? { ...asset, status: "failed", assetCount: 0, width: null, height: null }
-        : asset,
-    ),
+    id,
+    title,
+    order,
+    createdAt: "2026-07-17T18:00:00.000Z",
+    width: 6080,
+    height: 3040,
+    byteSize: 2_000_000,
+    previewUrl: `/media/tours/${tourId}/${id}/preview.jpg`,
+    initialView: { yaw: 0, pitch: 0, fov: 72 },
+    north: 0,
+    hotspots: [],
   };
 }
 
-describe("Dealer Studio vertical slice", () => {
+function tour(overrides: Partial<TourRecord> = {}): TourRecord {
+  return {
+    id: tourId,
+    title: "Escalade interior",
+    inventoryItemId: "SYN-26001",
+    stockNumber: "SYN-26001",
+    createdAt: "2026-07-17T18:00:00.000Z",
+    updatedAt: "2026-07-17T19:00:00.000Z",
+    publishedAt: null,
+    status: "draft",
+    hasUnpublishedChanges: true,
+    accent: "#6757e7",
+    autoRotate: false,
+    sceneRibbon: true,
+    initialSceneId: sceneAId,
+    coverUrl: `/media/tours/${tourId}/${sceneAId}/preview.jpg`,
+    shareUrl: `https://dealer-studio.example/tour/${tourId}`,
+    embedUrl: `https://dealer-studio.example/tour/${tourId}?embed=1`,
+    scenes: [scene(sceneAId, "Driver seat", 0), scene(sceneBId, "Rear cabin", 1)],
+    ...overrides,
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+describe("Avirasphere 360 Studio", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
+    window.sessionStorage.clear();
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   });
 
-  it("renders an explicitly synthetic inventory-first workspace", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("renders a focused CloudPano-style tour library without the rejected dealer-operation extras", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [tour()] }));
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: /every vehicle, one media truth/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/synthetic/i).length).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { name: /inventory workflow/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /2026 cadillac escalade platinum/i })).toBeInTheDocument();
-    const manifestCard = screen.getByRole("heading", { name: "Revision evidence" }).closest("section")!;
-    expect(within(manifestCard).getByText("Processed frames")).toBeInTheDocument();
-    expect(within(manifestCard).getByText("Poster fallback")).toBeInTheDocument();
-    expect(within(manifestCard).getByText(/no storage locator/i)).toBeInTheDocument();
-    expect(within(manifestCard).getAllByText("64 assets")).toHaveLength(2);
+    expect(await screen.findByRole("heading", { name: "My Tours" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Escalade interior" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New Tour" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "View Escalade interior" })).toBeInTheDocument();
+    expect(screen.queryByText(/inventory workflow/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/capture queue/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/synthetic shadow/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("filters the operational table by stock number", async () => {
+  it("uses the two-step New Tour flow to create a tour and upload a true 2:1 panorama", async () => {
     const user = userEvent.setup();
+    const emptyTour = tour({ scenes: [], initialSceneId: null, coverUrl: null });
+    const oneSceneTour = tour({ scenes: [scene(sceneAId, "showroom-pano", 0)] });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/v1/media/tours" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/tours" && init?.method === "POST") return json(emptyTour, 201);
+      if (url.endsWith("/scenes") && init?.method === "POST") return json(oneSceneTour, 201);
+      if (url === `/api/v1/media/tours/${tourId}`) return json(oneSceneTour);
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
     render(<App />);
 
-    await user.type(screen.getByPlaceholderText(/search stock, vin/i), "SYN-26004");
-    const table = screen.getByRole("table");
-    expect(within(table).getByText(/2026 toyota camry xse/i)).toBeInTheDocument();
-    expect(screen.getByText(/showing/i).parentElement).toHaveTextContent("Showing 1 of 9");
+    await user.click((await screen.findAllByRole("button", { name: "New Tour" }))[0]);
+    const dialog = screen.getByRole("dialog", { name: "Name your tour" });
+    await user.type(within(dialog).getByLabelText("Tour name"), "Escalade interior");
+    await user.type(within(dialog).getByLabelText("Stock number or VIN Optional"), "SYN-26001");
+    await user.type(within(dialog).getByLabelText("Studio access password"), uploadKey);
+    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
+
+    expect(screen.getByRole("dialog", { name: "Add your first scenes" })).toBeInTheDocument();
+    await user.upload(screen.getByLabelText("Select tour media"), new File(["pano"], "showroom – pano.jpg", { type: "image/jpeg" }));
+    expect(screen.getByText("showroom – pano.jpg")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Create Tour/ }));
+
+    expect(await screen.findByLabelText("Tour title")).toHaveValue("Escalade interior");
+    expect(window.location.pathname).toBe(`/studio/${tourId}`);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/media/tours", expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ authorization: `Bearer ${uploadKey}` }),
+    }));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/media/tours/${tourId}/scenes`, expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ "content-type": "image/jpeg", "x-original-filename": encodeURIComponent("showroom – pano.jpg") }),
+    }));
+    expect(window.sessionStorage.getItem("avirasphere-studio-access")).toBe(uploadKey);
   });
 
-  it("keeps failed and source-conflicted inventory in the issues queue", async () => {
+  it("keeps a partially uploaded tour as a saved draft and retries only failed images", async () => {
     const user = userEvent.setup();
+    const emptyTour = tour({ scenes: [], initialSceneId: null, coverUrl: null });
+    const oneSceneTour = tour({ scenes: [scene(sceneAId, "driver", 0)] });
+    const completeTour = tour();
+    let uploadAttempt = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/v1/media/tours" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/tours" && init?.method === "POST") return json(emptyTour, 201);
+      if (url.endsWith("/scenes") && init?.method === "POST") {
+        uploadAttempt += 1;
+        if (uploadAttempt === 1) return json(oneSceneTour, 201);
+        if (uploadAttempt === 2) return json({ code: "not_equirectangular", message: "The image is not a 2:1 equirectangular panorama." }, 422);
+        return json(completeTour, 201);
+      }
+      if (url === `/api/v1/media/tours/${tourId}`) return json(completeTour);
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /issues\s*2/i }));
-    const table = screen.getByRole("table");
-    expect(within(table).getByText(/2025 toyota rav4 limited/i)).toBeInTheDocument();
-    expect(within(table).getByText(/2025 volkswagen atlas sel premium/i)).toBeInTheDocument();
-    expect(screen.getByText(/showing/i).parentElement).toHaveTextContent("Showing 2 of 9");
+    await user.click((await screen.findAllByRole("button", { name: "New Tour" }))[0]);
+    const dialog = screen.getByRole("dialog", { name: "Name your tour" });
+    await user.type(within(dialog).getByLabelText("Tour name"), "Escalade interior");
+    await user.type(within(dialog).getByLabelText("Studio access password"), uploadKey);
+    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
+    await user.upload(screen.getByLabelText("Select tour media"), [
+      new File(["driver"], "driver.jpg", { type: "image/jpeg" }),
+      new File(["rear"], "rear.jpg", { type: "image/jpeg" }),
+    ]);
+    await user.click(screen.getByRole("button", { name: /Create Tour/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 image needs attention");
+    expect(screen.getByText("Uploaded to saved draft")).toBeInTheDocument();
+    expect(screen.getByText("The image is not a 2:1 equirectangular panorama.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open saved draft" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Retry failed uploads/ }));
+
+    expect(await screen.findByLabelText("Tour title")).toHaveValue("Escalade interior");
+    expect(window.location.pathname).toBe(`/studio/${tourId}`);
+    expect(uploadAttempt).toBe(3);
   });
 
-  it("opens publish readiness without creating a live revision", async () => {
+  it("opens the CloudPano-shaped share modal with direct link and iframe embed code", async () => {
     const user = userEvent.setup();
+    const published = tour({ status: "published", publishedAt: "2026-07-17T19:00:00.000Z", hasUnpublishedChanges: false });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [published] }));
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: "Review readiness" }));
-    expect(screen.getByRole("dialog", { name: /publish readiness/i })).toBeInTheDocument();
-    expect(screen.getByText(/ready for operator approval/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /publish unavailable in synthetic mode/i })).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: "Share" }));
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    expect(within(dialog).getByLabelText("Direct link")).toHaveValue(published.shareUrl);
+    expect((within(dialog).getByLabelText("Embed code") as HTMLTextAreaElement).value).toContain(published.embedUrl);
+    expect(within(dialog).getByRole("checkbox", { name: /Unbranded link/ })).not.toBeChecked();
+    expect(within(dialog).getByRole("link", { name: "Facebook" })).toBeInTheDocument();
   });
 
-  it("does not render pending variants or expose a preview without ready fallback evidence", async () => {
+  it("adds a scene-link hotspot and automatic linkback in the real multi-scene editor", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    let editorTour = tour();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === `/api/v1/media/tours/${tourId}` && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as TourRecord;
+        editorTour = {
+          ...editorTour,
+          ...body,
+          scenes: body.scenes.map((candidate) => ({ ...editorTour.scenes.find((sceneValue) => sceneValue.id === candidate.id)!, ...candidate })),
+          hasUnpublishedChanges: true,
+        };
+        return json(editorTour);
+      }
+      return json(editorTour);
+    });
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /^2025 ford f-150 lariat/i }));
-    await user.click(screen.getByRole("button", { name: "Processed" }));
-    expect(screen.getByRole("heading", { name: "Processed derivative is not ready" })).toBeInTheDocument();
-    expect(screen.getByText(/manifest evidence reports pending/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Shopper preview" })).toBeEnabled();
+    await user.click(await screen.findByRole("button", { name: "Link Hotspot" }));
+    const dialog = screen.getByRole("dialog", { name: "Link Hotspot" });
+    expect(within(dialog).getByLabelText("Target scene")).toHaveValue(sceneBId);
+    await user.click(within(dialog).getByRole("button", { name: "Add link" }));
 
-    await user.click(screen.getByRole("button", { name: /^2025 jeep wrangler rubicon/i }));
-    expect(screen.getByRole("heading", { name: "Original frame set is not ready" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Shopper preview" })).toBeDisabled();
+    expect(await screen.findByText("Scene link and automatic linkback added.")).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(patchCall).toBeDefined();
+    const update = JSON.parse(String(patchCall?.[1]?.body)) as TourRecord;
+    expect(update.scenes[0].hotspots).toEqual([expect.objectContaining({ kind: "link", targetSceneId: sceneBId })]);
+    expect(update.scenes[1].hotspots).toEqual([expect.objectContaining({ kind: "link", targetSceneId: sceneAId })]);
   });
 
-  it("selects gallery, poster, and unavailable viewer fallbacks from manifest status", async () => {
-    const fixture = new LocalFixtureInventorySource().initialData!;
-    const item = fixture.items.find((candidate) => candidate.id === "fixture-escalade")!;
-    const manifest = fixture.mediaManifests.find((candidate) => candidate.itemId === item.id)!;
-    const withoutSpin = failManifestAssets(manifest, ["processed_frame_set"]);
-    const galleryView = render(<PublicViewer item={item} manifest={withoutSpin} onBack={() => undefined} />);
-
-    expect(screen.getByRole("tab", { name: /360° exterior/i })).toBeDisabled();
-    expect(screen.getByRole("tab", { name: /photos 6/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Gallery fallback in pilot")).toBeInTheDocument();
-    galleryView.unmount();
-
-    const posterOnly = failManifestAssets(withoutSpin, ["still_gallery"]);
-    const posterView = render(<PublicViewer item={item} manifest={posterOnly} onBack={() => undefined} />);
-    expect(screen.getByRole("heading", { name: "Static fallback ready" })).toBeInTheDocument();
-    expect(screen.getByText("Poster fallback in pilot")).toBeInTheDocument();
-    expect(screen.queryByRole("tablist", { name: "Vehicle media" })).not.toBeInTheDocument();
-    posterView.unmount();
-
-    const unavailable = failManifestAssets(posterOnly, ["poster"]);
-    render(<PublicViewer item={item} manifest={unavailable} onBack={() => undefined} />);
-    expect(screen.getByRole("heading", { name: "Vehicle media unavailable" })).toBeInTheDocument();
-    expect(screen.getByText("Media unavailable in pilot")).toBeInTheDocument();
-    expect(screen.getByText(/will not synthesize a successful delivery state/i)).toBeInTheDocument();
-  });
-
-  it("previews the shopper viewer while preserving inventory context", async () => {
+  it("fast-renames vehicle scenes from the CloudPano-style scene manager", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    let editorTour = tour();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === `/api/v1/media/tours/${tourId}` && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as TourRecord;
+        editorTour = {
+          ...editorTour,
+          ...body,
+          scenes: body.scenes.map((candidate) => ({ ...editorTour.scenes.find((sceneValue) => sceneValue.id === candidate.id)!, ...candidate })),
+          hasUnpublishedChanges: true,
+        };
+      }
+      return json(editorTour);
+    });
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /shopper preview/i }));
-    expect(screen.getByLabelText(/dykes motors synthetic pilot/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /360° exterior/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /photos 6/i })).toBeEnabled();
-    expect(screen.getByText("Manifest-linked fixture")).toBeInTheDocument();
-    expect(screen.getByText("Immutable source evidence")).toBeInTheDocument();
-    expect(screen.getByText(/no media storage locator/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/SYN-26001/).length).toBeGreaterThanOrEqual(2);
+    await user.click(await screen.findByRole("button", { name: "Fast Rename" }));
+    const dialog = screen.getByRole("dialog", { name: "Fast Rename" });
+    expect(within(dialog).getByText("Scene 1 of 2")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Exterior" }));
+    await user.click(within(dialog).getByRole("button", { name: /Skip \/ Next/ }));
+    await user.click(within(dialog).getByRole("button", { name: /Cargo Area/ }));
+    await user.click(within(dialog).getByRole("button", { name: /Save all names/ }));
+
+    expect(await screen.findByText("2 scene names saved.")).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+    const update = JSON.parse(String(patchCall?.[1]?.body)) as TourRecord;
+    expect(update.scenes.map((candidate) => candidate.title)).toEqual(["Exterior", "Cargo Area"]);
   });
 
-  it("keeps the synthetic lead demo product-bound and focuses the form", async () => {
+  it("opens the current unbranded website link from the Publish menu", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    const published = tour({ status: "published", publishedAt: "2026-07-17T20:00:00.000Z", hasUnpublishedChanges: false });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json(published));
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /shopper preview/i }));
-    await user.click(screen.getByRole("button", { name: /request details/i }));
+    await user.click(await screen.findByRole("button", { name: "Publish options" }));
+    await user.click(screen.getByRole("menuitem", { name: /MLS \/ unbranded link/ }));
 
-    expect(screen.getByRole("dialog", { name: /ask about SYN-26001/i })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
-    expect(screen.getByText(/does not contact a CRM or dealership/i)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    expect(within(dialog).getByRole("checkbox", { name: /Unbranded link/ })).toBeChecked();
+    expect(within(dialog).getByLabelText("Direct link")).toHaveValue(`${published.shareUrl}?clean=1`);
   });
 
-  it("closes mobile navigation with Escape and returns focus to its toggle", async () => {
+  it("publishes an immutable revision and immediately exposes the share controls", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    const draft = tour();
+    const published = tour({ status: "published", publishedAt: "2026-07-17T20:00:00.000Z", hasUnpublishedChanges: false, revisionId: "44444444-4444-4444-8444-444444444444" });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/publish") && init?.method === "POST") return json(published, 201);
+      return json(draft);
+    });
     render(<App />);
-    const menuButton = screen.getByRole("button", { name: "Open navigation" });
 
-    expect(menuButton).toHaveAttribute("aria-expanded", "false");
-    await user.click(menuButton);
-    expect(menuButton).toHaveAccessibleName("Close navigation");
-    expect(menuButton).toHaveAttribute("aria-expanded", "true");
-
-    await user.keyboard("{Escape}");
-    expect(menuButton).toHaveAccessibleName("Open navigation");
-    expect(menuButton).toHaveAttribute("aria-expanded", "false");
-    expect(menuButton).toHaveFocus();
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("dialog", { name: "Share" })).toBeInTheDocument();
+    expect(screen.getByText("Published revision is live and ready to share.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/media/tours/${tourId}/publish`, expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ authorization: `Bearer ${uploadKey}` }),
+    }));
   });
 
-  it("explains blocked integration evidence without exposing repair controls", async () => {
+  it("waits for the latest serialized draft save before publishing", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    const draft = tour();
+    const saved = tour({ title: "Updated Escalade interior" });
+    const published = tour({ title: saved.title, status: "published", publishedAt: "2026-07-17T20:00:00.000Z", hasUnpublishedChanges: false, revisionId: "44444444-4444-4444-8444-444444444444" });
+    const callOrder: string[] = [];
+    let resolvePatch!: (response: Response) => void;
+    const patchResponse = new Promise<Response>((resolve) => { resolvePatch = resolve; });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") {
+        callOrder.push("patch");
+        return patchResponse;
+      }
+      if (String(input).endsWith("/publish") && init?.method === "POST") {
+        callOrder.push("publish");
+        return json(published, 201);
+      }
+      return json(draft);
+    });
     render(<App />);
-    const trigger = screen.getByRole("button", { name: /integration health/i });
 
-    await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Integration health" });
-    expect(within(dialog).getByText("Source identity conflict")).toBeInTheDocument();
-    expect(within(dialog).getByText("Source observation delayed")).toBeInTheDocument();
-    expect(within(dialog).getByRole("heading", { name: "Latest ingestion attempt" })).toBeInTheDocument();
-    expect(within(dialog).getByText("Imported")).toBeInTheDocument();
-    expect(within(dialog).getByText(/raw upstream exceptions and rejected payloads are not retained/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/cannot repair inventory/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/writes disabled/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close integration health" })).toHaveFocus();
+    const title = await screen.findByLabelText("Tour title");
+    await user.clear(title);
+    await user.type(title, saved.title);
+    await user.tab();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(callOrder).toEqual(["patch"]);
 
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Integration health" })).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    await act(async () => resolvePatch(json(saved)));
+    expect(await screen.findByRole("dialog", { name: "Share" })).toBeInTheDocument();
+    expect(callOrder).toEqual(["patch", "publish"]);
   });
 
-  it("surfaces a categorical ingestion failure without requiring raw failure detail", async () => {
+  it("navigates between published scenes through spherical link hotspots", async () => {
     const user = userEvent.setup();
-    const fixtureSource = new LocalFixtureInventorySource();
-    const failedData = {
-      ...fixtureSource.initialData,
-      latestIngestionRun: {
-        ...fixtureSource.initialData.latestIngestionRun!,
-        sourceCursor: null,
-        outcome: "failed" as const,
-        reconciliationStatus: null,
-        recordCount: null,
-        issueCount: null,
-        errorCode: "source_read_failed" as const,
-      },
-    };
-    const failedSource = {
-      mode: fixtureSource.mode,
-      initialData: failedData,
-      load: () => Promise.resolve(failedData),
-      refresh: () => Promise.resolve(failedData),
-    };
-    render(<App inventorySource={failedSource} />);
+    window.history.replaceState({}, "", `/tour/${tourId}`);
+    const driver = { ...scene(sceneAId, "Driver seat", 0), hotspots: [{ id: "to-rear", kind: "link" as const, label: "Rear cabin", yaw: 0, pitch: 0, targetSceneId: sceneBId }] };
+    const published = tour({ status: "published", publishedAt: "2026-07-17T20:00:00.000Z", hasUnpublishedChanges: false, scenes: [driver, scene(sceneBId, "Rear cabin", 1)] });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json(published));
+    render(<App />);
 
-    const trigger = screen.getByRole("button", { name: /integration health\s*3/i });
-    await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Integration health" });
-    expect(within(dialog).getByText("Attempt failed")).toBeInTheDocument();
-    expect(within(dialog).getByText("Classification:")).toBeInTheDocument();
-    expect(within(dialog).getByText("The source read failed")).toBeInTheDocument();
-    expect(within(dialog).getAllByText("Not retained")).toHaveLength(2);
-    expect(within(dialog).queryByRole("button", { name: /repair|retry|resolve/i })).not.toBeInTheDocument();
-  });
-
-  it("keeps the last verified snapshot visible when a safe refresh fails", async () => {
-    const user = userEvent.setup();
-    const fixtureSource = new LocalFixtureInventorySource();
-    const failingRefreshSource = {
-      mode: fixtureSource.mode,
-      initialData: fixtureSource.initialData,
-      load: () => fixtureSource.load(),
-      refresh: () => Promise.reject(new Error("synthetic refresh failure")),
-    };
-    render(<App inventorySource={failingRefreshSource} />);
-
-    await user.click(screen.getByRole("button", { name: /refresh snapshot\. read-only operation/i }));
-    expect(await screen.findByText(/previous verified snapshot remains visible/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /every vehicle, one media truth/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /refresh failed\. read-only operation/i })).toBeEnabled();
+    await user.click(await screen.findByRole("button", { name: "Rear cabin" }));
+    expect(screen.getByText("Rear cabin", { selector: ".viewer-title p" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rear cabin/ })).toHaveAttribute("aria-pressed", "true");
   });
 });

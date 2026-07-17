@@ -1,30 +1,36 @@
-# Avirasphere dealer media platform
+# Avirasphere 360 Studio
 
-An original, clean-room application foundation for inventory-bound vehicle media. The first vertical slice is a Dykes Motors synthetic pilot with an operator studio, publish-readiness review, reusable 360 spin viewer, still-photo fallback, and product-bound shopper inquiry demo.
+An original, clean-room interactive-media studio for vehicle inventory. The VPS-hosted product follows the focused CloudPano workflow: visual tour library, multi-image Insta360 upload, real vehicle spins from MP4/MOV walkarounds, scene editing and linking, preview, immutable hosting, Google Street View publication, sharing, and website embeds.
 
 This repository is intentionally separate from the Avirasphere marketing site. It can evolve, deploy, and roll back without coupling dealer operations to public-site releases.
 
 ## Safety status
 
-The current build is local and synthetic only:
+The VPS staging deployment accepts operator-authorized, explicitly selected panorama, vehicle-spin, and flat-image media:
 
-- nine invented inventory records use `SYN-*` stock numbers and `TEST*` VINs;
-- vehicle visuals are procedurally drawn and contain no customer or competitor media;
-- publish controls cannot create a live revision;
-- the inquiry form sends and stores nothing;
-- the optional shadow API binds to `127.0.0.1`, accepts only GET/HEAD, and rejects every mutation method;
+- uploaded sources are operator-owned media and remain isolated from the retained synthetic research packages;
+- the media API validates panorama structure and approximately 2:1 geometry, validates flat JPEG/PNG images, and uses FFmpeg to decode bounded MP4/MOV walkarounds into immutable 12–72-frame spin sequences;
+- mutable draft metadata is separate from immutable published revision files;
+- editing a published tour never mutates the active public revision;
+- source retrieval requires the Studio bearer credential, while derivatives and published manifests are public by design;
+- archive operations remove a tour from the dashboard without erasing preserved sources or revision files;
+- the optional legacy shadow API still binds to `127.0.0.1`, accepts only GET/HEAD, and is not imported by the shipped Studio UI;
 - the readiness auditor opens SQLite with `readonly` plus `query_only`, targets loopback HTTP only, sends GET/HEAD only, never repairs state, and always reports production deployment as blocked;
 - local UI/API responses deny sensitive browser capabilities and framing; API JSON uses a deny-all CSP, and production builds emit no source maps;
 - the ignored `var/shadow.sqlite` database and its WAL/shared-memory sidecars are forced to owner-only permissions and contain synthetic snapshots, normalized media-manifest evidence, and append-only local provenance only;
 - the ignored `var/dev-read-token` is generated with owner-only permissions and injected by the Vite gateway, never shipped to browser code;
-- no Dykes inventory, CRM, website, storage, worker, or production API is connected.
+- optional Google publication requires explicit operator confirmation plus a separately authorized Google account; no Dykes inventory source, CRM, dealer-website write adapter, or general processing worker is connected.
 
 ## Application routes
 
 | Route | Purpose | Current data boundary |
 | --- | --- | --- |
-| `/` | Dealer Studio inventory, queues, review, QA, and release readiness | Verified local fixture or localhost shadow API snapshot |
-| `/viewer/synthetic` | Dykes-branded shopper spin, photos, details, and inquiry demo | Selected synthetic fixture only |
+| `/` | My Tours card dashboard and New Tour wizard | VPS tour library |
+| `/studio/{tourId}` | Mixed panorama, car-spin, and image scene editor | Current mutable draft plus preserved scene media |
+| `/tour/{tourId}?preview=1` | Draft viewer preview | Current draft manifest |
+| `/tour/{tourId}` | Public interactive 360° tour | Active immutable published revision |
+| `/tour/{tourId}?embed=1` | Website iframe viewer | Active immutable published revision |
+| `/pano/{id}` | Backward-compatible legacy one-scene viewer | Legacy panorama record |
 
 See the full [application index and route map](docs/INDEX.md).
 
@@ -44,6 +50,23 @@ npm run check
 ```
 
 `check` runs TypeScript validation, unit/component tests, and a production Vite build. `npm run preview` serves the built application without changing any external system.
+
+## VPS staging deployment
+
+The Studio and tour service are built on the Hermes VPS using [`deploy/docker-compose.yml`](deploy/docker-compose.yml). Traefik serves both over HTTPS at `dealer-studio.2-24-84-30.sslip.io`. The media service uses a persistent host volume, requires a VPS-held bearer key for draft mutations, preserves originals, uses FFmpeg for vehicle-spin frame extraction, generates immutable web derivatives, writes immutable publish revisions, and exposes stable public share/embed routes. No CRM or dealer-website write adapter is connected.
+
+### Google Maps / Street View setup
+
+Google publication stays disabled until these server-only values are configured in the VPS deployment environment:
+
+```dotenv
+GOOGLE_CLIENT_ID=your-oauth-client-id
+GOOGLE_CLIENT_SECRET=your-oauth-client-secret
+GOOGLE_MAPS_API_KEY=your-server-api-key
+GOOGLE_REDIRECT_URI=https://dealer-studio.2-24-84-30.sslip.io/api/v1/media/google/oauth/callback
+```
+
+Enable the Street View Publish API and Places API (New) in the same Google Cloud project, add the exact redirect URI to the OAuth web client, then use **Publish → Google Street View** in Studio to connect the Google account. Refresh credentials are AES-GCM encrypted on the VPS with a key derived from the Studio server secret. Publishing is available only after the tour has an active hosted revision, and every request requires an explicit confirmation in the dialog.
 
 To exercise the same fixtures through the local HTTP boundary, use two terminals:
 
@@ -67,8 +90,9 @@ It prints a redacted JSON report, changes nothing, and exits nonzero when a loca
 
 ## Workspace
 
-- `apps/studio` — Dealer Studio and synthetic public viewer.
+- `apps/studio` — My Tours dashboard, mixed-media editor, real spin/public tour viewer, Google publication flow, share/embed experience, and legacy-viewer compatibility.
 - `apps/api` — localhost-only GET/HEAD shadow API and [OpenAPI contract](apps/api/openapi.json).
+- `apps/media-api` — VPS tour draft, panorama/image validation, spin processing, immutable revision, Google Street View publication, and public delivery service with an [OpenAPI contract](apps/media-api/openapi.json).
 - `packages/contracts` — shared inventory/media-manifest contracts, filtering, publish gates, and next-action logic.
 - `packages/local-read-auth` — private localhost gateway-token creation and constant-time verification.
 - `packages/synthetic-data` — invented Dykes fixture records and source provenance.
@@ -83,30 +107,23 @@ It prints a redacted JSON report, changes nothing, and exits nonzero when a loca
 
 ## Product foundation delivered
 
-- Inventory-first queues for capture, processing, review, readiness, live media, and issues; the issues queue includes failed, source-conflicted, and quality-blocked records exactly once.
-- Search across stock number, VIN, vehicle details, color, and assignee.
-- Original-versus-processed derivative review with immutable-source messaging.
-- Explicit QA findings and publish checks, including blocker handling.
-- Tenant-scoped read service with duplicate stock/VIN detection, source freshness/conflict reporting, and deterministic reconciliation.
-- Operator-readable integration-health report with source provenance, newest categorical ingestion outcome, and exact warning/blocker evidence, but no repair or write controls.
-- Strict per-item synthetic media-revision evidence for original frames, processed frames, poster fallback, and still gallery, shown in operator review and shopper preview without inventing storage locators or delivery claims.
-- Manifest-driven preview gating: only `ready` evidence renders, with deterministic spin → gallery → poster → unavailable behavior and no synthesized success state for pending/failed media.
-- Runtime validation and cursor matching before external inventory can render.
-- API-unavailable boundary with safe retry and no stale-data substitution.
-- Explicit GET-only snapshot refresh revalidates inventory, reconciliation, the newest redacted ingestion run, and current media manifests together and retains the previous verified snapshot on any envelope failure.
-- Shared four-envelope verification now serves both Dealer Studio and the independent readiness auditor, preventing tenant/cursor/ingestion/media consistency rules from drifting between consumers.
-- A redacted read-only readiness command proves the reviewed local OpenAPI, build, permission, schema-v7, integrity, immutable-trigger, projection, GET/HEAD, and secret-boundary facts while preserving explicit production blockers.
-- Durable synthetic restart behavior with cursor hashing, idempotent seed import, cursor-conflict rejection, and replay protection.
-- Startup runs SQLite `quick_check` and `foreign_key_check`; integrity failure closes storage and prevents the API from listening.
-- Browser authority stripping: tenant, role, subject, and bearer identity are injected only by the localhost gateway.
-- Source ingestion fails closed on blocked reconciliation by default; the deliberately conflicted fixture requires an explicit review-only policy.
-- Schema v7 maintains indexed tenant/stock/VIN/state, quality-finding, publish-check, and current media-manifest projections plus append-only workflow/sync/missing-item observations while immutable JSON snapshots remain the inventory provenance record. Schema v4 SQLite triggers reject UPDATE/DELETE against history, import audit, and workflow ledgers; schema v6 protects the categorical ingestion-run ledger; schema v7 protects normalized media revisions and asset evidence while allowing only the current-item pointer to advance. Missing inventory is never inferred to be sold, and an existing item ID cannot silently change stock/VIN identity.
-- Tenant-scoped GET/HEAD access to the observation ledger supports bounded opaque-cursor pagination and item filtering without exposing any command or mutation route.
-- Tenant-scoped GET/HEAD ingestion-run reads support bounded opaque-cursor pagination and outcome filtering. They expose counts and categorical error codes, never raw upstream exceptions or payloads.
-- Tenant-scoped GET/HEAD media-manifest reads expose validated synthetic metadata only. Object keys, URLs, checksums, byte counts, credentials, and production-media claims are absent by design.
-- Responsive Dealer Studio, mobile navigation, and Dykes shopper experience.
-- Accessible spin controls, disabled-state-aware media tabs, focus-restoring dialogs, Escape-dismissable mobile navigation, reduced-motion handling, and manifest-driven still/poster/unavailable fallback.
-- Tests for domain transitions, filtering, spin math, publish safety, viewer context, and lead-demo boundaries.
+- CloudPano-shaped My Tours card dashboard with New Tour, View, Edit, Share, Clone, and recoverable Delete actions.
+- Two-step New Tour flow: name/inventory reference, then stitched panoramas, vehicle walkaround videos, or flat images.
+- Authenticated VPS validation for true 2:1 equirectangular JPEGs from Insta360 cameras.
+- Real MP4/MOV vehicle spins with bounded FFprobe validation, FFmpeg frame extraction, drag/touch/keyboard/scrubber controls, adjacent-frame preloading, and preserved private source video.
+- Preserved originals and immutable panorama, flat-image, and spin-frame derivatives.
+- Persistent multi-scene tour drafts with drag ordering and accessible left/right ordering controls.
+- Full-canvas WebGL panorama editor with per-scene initial view and north point.
+- Spherical scene-link hotspots, advanced information hotspots with safe outbound links/styles, and automatic linkback.
+- Tour design settings for accent, auto rotation, and public scene ribbon.
+- Draft preview, immutable published revisions, and a stable active-revision pointer.
+- Public viewer with scene navigation, hotspot interaction, fullscreen, branded/unbranded variants, and iframe mode.
+- Share modal with direct link, embed code, and social actions.
+- Google Places target search, OAuth account connection, current Google photo requirements, resumable Street View uploads with interruption recovery, per-scene pose/heading/place metadata, scene connections, and persisted photo/share status.
+- Backward compatibility for previously published `/pano/{id}` links.
+- Focused tests for creation, true spin delivery, Google configuration gates, multi-scene editing, live-revision stability, linking, publishing, share output, cloning, and archive behavior.
+
+The earlier synthetic inventory/control-plane packages remain isolated research infrastructure. They are not imported by the Studio entry point and therefore are not present in the shipped browser bundle.
 
 ## Evidence lineage
 

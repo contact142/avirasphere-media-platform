@@ -10,6 +10,8 @@ import {
 import { SpinViewer } from "@avirasphere/spin-viewer";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "./Icon";
+import { Panorama360Viewer } from "./Panorama360Viewer";
+import { listPanoramas, type PanoramaRecord } from "../data/mediaApi";
 
 export interface PublicViewerProps {
   readonly item: InventoryItem;
@@ -26,7 +28,7 @@ const photoLabels = [
   "Rear detail",
 ] as const;
 
-type ActiveMedia = "spin" | "photos" | "poster" | "unavailable";
+type ActiveMedia = "panorama" | "spin" | "photos" | "poster" | "unavailable";
 
 function initialMediaFor(mode: ReturnType<typeof selectMediaPreviewMode>): ActiveMedia {
   return mode === "gallery" ? "photos" : mode;
@@ -45,6 +47,7 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
   const [activeMedia, setActiveMedia] = useState<ActiveMedia>(initialMedia);
   const [leadOpen, setLeadOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [panoramas, setPanoramas] = useState<readonly PanoramaRecord[]>([]);
   const leadTrigger = useRef<HTMLButtonElement | null>(null);
   const galleryCount = galleryReady ? galleryAsset.assetCount : 0;
   const visiblePhotoCount = Math.min(galleryCount, photoLabels.length);
@@ -53,6 +56,15 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
     setActiveMedia(initialMedia);
     setFrame(0);
   }, [initialMedia, manifest.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void listPanoramas(item.id, controller.signal).then((records) => {
+      setPanoramas(records);
+      if (records.length > 0) setActiveMedia("panorama");
+    }, () => setPanoramas([]));
+    return () => controller.abort();
+  }, [item.id]);
 
   const closeLead = () => {
     setLeadOpen(false);
@@ -79,7 +91,11 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
     setSubmitted(true);
   };
 
-  const mediaPanel = activeMedia === "spin" && spinReady ? (
+  const mediaPanel = activeMedia === "panorama" && panoramas[0] ? (
+    <div id="panorama-panel" role="tabpanel" aria-labelledby="panorama-tab">
+      <Panorama360Viewer imageUrl={panoramas[0].previewUrl} ariaLabel={`Look around ${panoramas[0].title}`} />
+    </div>
+  ) : activeMedia === "spin" && spinReady ? (
     <div id="spin-panel" role="tabpanel" aria-labelledby="spin-tab">
       <SpinViewer
         frame={frame}
@@ -149,8 +165,9 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
           </div>
         </div>
 
-        {spinReady || galleryReady ? (
+        {panoramas.length > 0 || spinReady || galleryReady ? (
           <div className="media-tabs" role="tablist" aria-label="Vehicle media">
+            {panoramas.length > 0 && <button id="panorama-tab" type="button" role="tab" aria-controls="panorama-panel" aria-selected={activeMedia === "panorama"} onClick={() => setActiveMedia("panorama")}>Interior 360° <span>{panoramas.length}</span></button>}
             <button id="spin-tab" type="button" role="tab" aria-controls="spin-panel" aria-selected={activeMedia === "spin"} disabled={!spinReady} onClick={() => setActiveMedia("spin")}>360° exterior</button>
             <button id="photos-tab" type="button" role="tab" aria-controls="photos-panel" aria-selected={activeMedia === "photos"} disabled={!galleryReady} onClick={() => setActiveMedia("photos")}>Photos <span>{galleryCount}</span></button>
           </div>
@@ -165,10 +182,10 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
           <section className="public-media" aria-label="Vehicle media preview">
             {mediaPanel}
             <div className="viewer-proofbar">
-              <span><Icon name="check" /> Manifest-linked fixture</span>
-              <span><Icon name={previewMode === "unavailable" ? "warning" : "check"} /> Delivery mode: {previewMode}</span>
+              <span><Icon name="check" /> {panoramas.length > 0 ? "Inventory-linked panorama" : "Manifest-linked fixture"}</span>
+              <span><Icon name={previewMode === "unavailable" && panoramas.length === 0 ? "warning" : "check"} /> Delivery mode: {activeMedia === "panorama" ? "immersive panorama" : previewMode}</span>
               <span><Icon name="check" /> Immutable source evidence</span>
-              <span><Icon name="check" /> Procedural rendering only</span>
+              <span><Icon name="check" /> {activeMedia === "panorama" ? "Immutable uploaded source" : "Procedural rendering only"}</span>
             </div>
           </section>
 
@@ -191,7 +208,7 @@ export function PublicViewer({ item, manifest, onBack }: PublicViewerProps) {
               <button type="button" className="button button--public-secondary" onClick={openLead}>Schedule a test drive</button>
             </div>
 
-            <p className="public-fineprint">This isolated preview uses synthetic inventory, validated manifest metadata, and procedural vehicle art. It has no media storage locator and does not contact a CRM or dealership.</p>
+            <p className="public-fineprint">{panoramas.length > 0 ? "The immersive panorama is linked to this inventory identity and served from immutable VPS media storage. Inquiry actions remain a non-sending demo." : "This isolated preview uses synthetic inventory, validated manifest metadata, and procedural vehicle art. It has no media storage locator and does not contact a CRM or dealership."}</p>
           </aside>
         </div>
       </section>

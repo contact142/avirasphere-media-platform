@@ -1,0 +1,185 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Avirasphere 360 Tour API",
+    "version": "0.3.0",
+    "description": "Authenticated mixed-media tour drafts, real vehicle-spin processing, immutable published revisions, and Google Street View publication."
+  },
+  "servers": [{ "url": "https://dealer-studio.2-24-84-30.sslip.io" }],
+  "paths": {
+    "/api/v1/media/tours": {
+      "get": {
+        "summary": "List tour cards",
+        "responses": { "200": { "description": "Tour list", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Tour" } } } } } } } }
+      },
+      "post": {
+        "summary": "Create a tour draft",
+        "security": [{ "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string", "maxLength": 120 }, "stockNumber": { "type": "string", "maxLength": 50 }, "inventoryItemId": { "type": "string", "maxLength": 80 } } } } } },
+        "responses": { "201": { "description": "Tour draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "401": { "description": "Studio password missing or invalid" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}": {
+      "get": {
+        "summary": "Read the current tour draft",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Tour draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Not found" } }
+      },
+      "patch": {
+        "summary": "Save ordered scenes, initial views, north points, hotspots, and viewer settings",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourDraftUpdate" } } } },
+        "responses": { "200": { "description": "Saved draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "400": { "description": "Invalid tour configuration" }, "401": { "description": "Studio password missing or invalid" } }
+      },
+      "delete": {
+        "summary": "Archive a tour without deleting preserved sources or revisions",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "204": { "description": "Archived" }, "401": { "description": "Studio password missing or invalid" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/scenes": {
+      "post": {
+        "summary": "Validate and append a panorama, vehicle-spin video, or flat image scene",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TourId" },
+          { "in": "header", "name": "X-Original-Filename", "required": true, "description": "URI-component encoded original filename; decoded value is limited to 180 characters.", "schema": { "type": "string", "maxLength": 4096 } },
+          { "in": "header", "name": "X-Scene-Title", "schema": { "type": "string", "maxLength": 300 } },
+          { "in": "header", "name": "X-Scene-Kind", "required": true, "description": "Panoramas must be stitched 2:1 JPEGs. Spins accept MP4 or QuickTime videos and are processed into a public frame sequence. Images accept JPEG or PNG.", "schema": { "enum": ["panorama", "spin", "image"] } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 209715200 } },
+            "image/png": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 209715200 } },
+            "video/mp4": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 524288000 } },
+            "video/quicktime": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 524288000 } }
+          }
+        },
+        "responses": { "201": { "description": "Scene appended", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "415": { "description": "Media kind and content type do not match or media cannot be decoded" }, "422": { "description": "Panorama geometry or spin duration/frame validation failed" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/publish": {
+      "post": {
+        "summary": "Create and activate an immutable public revision",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "201": { "description": "Published immutable revision", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "422": { "description": "Empty tour or broken scene link" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/public": {
+      "get": {
+        "summary": "Read the active immutable public revision",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Public tour manifest", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Tour has not been published" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/clone": {
+      "post": {
+        "summary": "Clone a tour into a new draft while reusing immutable scene assets",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "201": { "description": "Cloned draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } } }
+      }
+    },
+    "/api/v1/media/google/status": {
+      "get": {
+        "summary": "Read Google Street View configuration and OAuth connection status",
+        "security": [{ "studioAccess": [] }],
+        "responses": { "200": { "description": "Configuration status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoogleStatus" } } } }, "401": { "description": "Studio password missing or invalid" } }
+      }
+    },
+    "/api/v1/media/google/oauth/start": {
+      "post": {
+        "summary": "Start a state-protected Google Street View OAuth flow",
+        "security": [{ "studioAccess": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": { "200": { "description": "Google authorization URL", "content": { "application/json": { "schema": { "type": "object", "required": ["authorizationUrl"], "properties": { "authorizationUrl": { "type": "string", "format": "uri" } } } } } }, "503": { "description": "Required Google environment configuration is missing" } }
+      }
+    },
+    "/api/v1/media/google/oauth/callback": {
+      "get": {
+        "summary": "Complete Google OAuth and store encrypted refresh credentials",
+        "parameters": [
+          { "in": "query", "name": "state", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code", "schema": { "type": "string" } },
+          { "in": "query", "name": "error", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Closeable HTML success or error result" } }
+      }
+    },
+    "/api/v1/media/google/oauth": {
+      "delete": {
+        "summary": "Disconnect the stored Google account",
+        "security": [{ "studioAccess": [] }],
+        "responses": { "204": { "description": "Disconnected" } }
+      }
+    },
+    "/api/v1/media/google/places": {
+      "post": {
+        "summary": "Search Google Places for the Street View publication target",
+        "security": [{ "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string", "maxLength": 160 } } } } } },
+        "responses": { "200": { "description": "Matching places", "content": { "application/json": { "schema": { "type": "object", "required": ["places"], "properties": { "places": { "type": "array", "items": { "$ref": "#/components/schemas/GooglePlace" } } } } } } }, "503": { "description": "Required Google environment configuration is missing" }, "502": { "description": "Google Places request failed" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/google/publish": {
+      "post": {
+        "summary": "Publish eligible 360 scenes to Google Maps and connect them as a Street View tour",
+        "description": "Requires an already-hosted tour revision, an authorized Google account, and explicit confirmation. Eligible panoramas are at least 3840 by 1920 pixels. Uploads use Google's resumable protocol; pose, place, heading, and bidirectional scene connections are then written with the Street View Publish API.",
+        "security": [{ "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["confirmed", "placeId", "placeName", "formattedAddress", "latitude", "longitude"], "properties": { "confirmed": { "const": true }, "placeId": { "type": "string", "maxLength": 255 }, "placeName": { "type": "string", "maxLength": 160 }, "formattedAddress": { "type": "string", "maxLength": 300 }, "latitude": { "type": "number", "minimum": -90, "maximum": 90 }, "longitude": { "type": "number", "minimum": -180, "maximum": 180 } } } } } },
+        "responses": { "200": { "description": "Submitted Google Street View publication", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "409": { "description": "Google account is not connected" }, "422": { "description": "Tour is not hosted or contains no eligible panorama scenes" }, "503": { "description": "Required Google environment configuration is missing" }, "502": { "description": "Google upload, create, or connection update failed" } }
+      }
+    },
+    "/api/v1/media/panoramas": {
+      "get": { "summary": "List legacy one-scene panoramas", "responses": { "200": { "description": "Legacy panorama list" } } },
+      "post": { "summary": "Upload one legacy panorama", "deprecated": true, "security": [{ "studioAccess": [] }], "responses": { "201": { "description": "Legacy panorama" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": { "studioAccess": { "type": "http", "scheme": "bearer" } },
+    "parameters": { "TourId": { "in": "path", "name": "tourId", "required": true, "schema": { "type": "string", "format": "uuid" } } },
+    "schemas": {
+      "View": {
+        "type": "object", "required": ["yaw", "pitch", "fov"],
+        "properties": { "yaw": { "type": "number", "minimum": -180, "maximum": 180 }, "pitch": { "type": "number", "minimum": -89, "maximum": 89 }, "fov": { "type": "number", "minimum": 38, "maximum": 90 } }
+      },
+      "Hotspot": {
+        "type": "object", "required": ["id", "kind", "label", "yaw", "pitch"],
+        "properties": { "id": { "type": "string" }, "kind": { "enum": ["link", "info"] }, "label": { "type": "string", "maxLength": 80 }, "yaw": { "type": "number" }, "pitch": { "type": "number" }, "targetSceneId": { "type": "string" }, "description": { "type": "string", "maxLength": 500 }, "actionUrl": { "type": "string", "format": "uri", "maxLength": 500 }, "openInNewWindow": { "type": "boolean" }, "style": { "enum": ["white", "black", "accent", "glass"] } }
+      },
+      "Scene": {
+        "type": "object", "required": ["id", "kind", "title", "order", "previewUrl", "initialView", "north", "hotspots"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "kind": { "enum": ["panorama", "spin", "image"] }, "title": { "type": "string" }, "order": { "type": "integer" }, "createdAt": { "type": "string", "format": "date-time" }, "width": { "type": "integer" }, "height": { "type": "integer" }, "byteSize": { "type": "integer" }, "previewUrl": { "type": "string", "format": "uri" }, "frameUrls": { "type": "array", "items": { "type": "string", "format": "uri" } }, "frameCount": { "type": "integer", "minimum": 12, "maximum": 72 }, "durationSeconds": { "type": "number", "minimum": 2, "maximum": 180 }, "initialView": { "$ref": "#/components/schemas/View" }, "north": { "type": "number" }, "hotspots": { "type": "array", "maxItems": 48, "items": { "$ref": "#/components/schemas/Hotspot" } } }
+      },
+      "Tour": {
+        "type": "object", "required": ["id", "title", "status", "hasUnpublishedChanges", "accent", "autoRotate", "sceneRibbon", "shareUrl", "embedUrl", "scenes"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" }, "stockNumber": { "type": "string" }, "inventoryItemId": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "publishedAt": { "type": ["string", "null"], "format": "date-time" }, "status": { "enum": ["draft", "published"] }, "hasUnpublishedChanges": { "type": "boolean" }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "coverUrl": { "type": ["string", "null"] }, "shareUrl": { "type": "string", "format": "uri" }, "embedUrl": { "type": "string", "format": "uri" }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } }, "revisionId": { "type": "string", "format": "uuid" }, "googlePublication": { "$ref": "#/components/schemas/GooglePublication" } }
+      },
+      "TourDraftUpdate": {
+        "type": "object", "required": ["title", "accent", "autoRotate", "sceneRibbon", "initialSceneId", "scenes"],
+        "properties": { "title": { "type": "string", "maxLength": 120 }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } } }
+      },
+      "GoogleStatus": {
+        "type": "object", "required": ["configured", "connected", "missing", "redirectUri", "scope"],
+        "properties": { "configured": { "type": "boolean" }, "connected": { "type": "boolean" }, "missing": { "type": "array", "items": { "enum": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_MAPS_API_KEY"] } }, "redirectUri": { "type": "string", "format": "uri" }, "expiresAt": { "type": ["string", "null"], "format": "date-time" }, "scope": { "const": "https://www.googleapis.com/auth/streetviewpublish" } }
+      },
+      "GooglePlace": {
+        "type": "object", "required": ["id", "displayName", "formattedAddress", "latitude", "longitude"],
+        "properties": { "id": { "type": "string" }, "displayName": { "type": "string" }, "formattedAddress": { "type": "string" }, "latitude": { "type": "number", "minimum": -90, "maximum": 90 }, "longitude": { "type": "number", "minimum": -180, "maximum": 180 }, "googleMapsUri": { "type": "string", "format": "uri" } }
+      },
+      "GooglePublishedPhoto": {
+        "type": "object", "required": ["sceneId", "photoId", "shareLink", "mapsPublishStatus", "publishedAt"],
+        "properties": { "sceneId": { "type": "string", "format": "uuid" }, "photoId": { "type": "string" }, "shareLink": { "type": "string" }, "mapsPublishStatus": { "type": "string" }, "publishedAt": { "type": "string", "format": "date-time" } }
+      },
+      "GooglePublication": {
+        "type": "object", "required": ["placeId", "placeName", "formattedAddress", "latitude", "longitude", "status", "updatedAt", "photos"],
+        "properties": { "placeId": { "type": "string" }, "placeName": { "type": "string" }, "formattedAddress": { "type": "string" }, "latitude": { "type": "number" }, "longitude": { "type": "number" }, "status": { "enum": ["publishing", "submitted", "partial"] }, "updatedAt": { "type": "string", "format": "date-time" }, "photos": { "type": "array", "items": { "$ref": "#/components/schemas/GooglePublishedPhoto" } }, "errorCode": { "type": "string" } }
+      }
+    }
+  }
+}
