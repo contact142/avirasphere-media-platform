@@ -139,7 +139,7 @@ Mapped structure:
 
 The editor's split Publish menu also exposes hosted publishing, website/embed sharing, an MLS-style unbranded link, and a JSON tour-structure backup. The backup is explicitly a manifest backup, not a self-hosted offline viewer bundle.
 
-The iframe URL uses `?embed=1`; Nginx supplies the embed-specific response headers on `/tour/*` while keeping the Studio and dashboard non-embeddable.
+The public iframe URL uses `?embed=1`; Nginx supplies the embed-specific response headers on `/tour/*`. Dashboard and Studio routes use a separate frame policy that trusts only `crm.avirasphere.com` for the Business Center project.
 
 ### 7. Google Street View dialog
 

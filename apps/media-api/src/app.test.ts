@@ -1,7 +1,10 @@
+// @vitest-environment node
+
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import sharp from "sharp";
 import { createMediaServer, type MediaServerOptions, type TourRecord } from "./app";
 import type { Server } from "node:http";
@@ -61,6 +64,148 @@ function uploadHeaders(key = uploadKey): Record<string, string> {
 }
 
 describe("panorama media API", () => {
+  it("signs CRM users in with OIDC and isolates each Business Center account", async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const { privateKey, publicKey } = await generateKeyPair("RS256", { extractable: true });
+    const marketplacePrivateKey = await exportPKCS8(privateKey);
+    const publicJwk = await exportJWK(publicKey);
+    publicJwk.kid = "crm-test-key";
+    let loginNonce = "";
+    let loginAccountId = "";
+    let loginIdToken = "";
+    const issuer = "https://identity.crm.avirasphere.test";
+    const clientId = "avirasphere-studio";
+    const productAppId = "MP-AVIRASPHERE-STUDIO";
+    const accessCheckUrlTemplate = "https://developers.vendasta.test/api/v1/user/{userId}/permissions/{accountId}";
+    const marketplaceTokenUrl = "https://developers.vendasta.test/api/v1/oauth/token";
+    const checkedAccountIds: string[] = [];
+    let marketplaceTokenRequests = 0;
+    const outboundFetch: typeof fetch = async (input, init) => {
+      const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (requestUrl === `${issuer}/.well-known/openid-configuration`) {
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          jwks_uri: `${issuer}/keys`,
+          userinfo_endpoint: `${issuer}/user-info`,
+        });
+      }
+      if (requestUrl === `${issuer}/token`) {
+        return Response.json({ id_token: loginIdToken, access_token: "access-token", token_type: "Bearer" });
+      }
+      if (requestUrl === `${issuer}/keys`) return Response.json({ keys: [publicJwk] });
+      if (requestUrl === marketplaceTokenUrl) {
+        expect(init?.method).toBe("POST");
+        const body = JSON.parse(String(init?.body)) as { grant_type?: string; assertion?: string };
+        expect(body.grant_type).toBe("urn:ietf:params:oauth:grant-type:jwt-bearer");
+        expect(body.assertion?.split(".")).toHaveLength(3);
+        marketplaceTokenRequests += 1;
+        return Response.json({
+          data: {
+            access_token: "marketplace-access-token",
+            expires: Math.floor(Date.now() / 1_000) + 60 * 60,
+            token_type: "Bearer",
+          },
+        });
+      }
+      if (requestUrl === `${issuer}/user-info`) {
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer access-token");
+        return Response.json({
+          sub: `user-${loginAccountId}`,
+          name: loginAccountId === "account-a" ? "Alice Dealer" : "Bob Dealer",
+          email: `${loginAccountId}@example.test`,
+          legacy_user_id: `legacy-${loginAccountId}`,
+          product_navbar_data_url: `https://www.smblogin.com/api/user/user-${loginAccountId}/products-navigation-bar-data/`,
+        });
+      }
+      if (requestUrl === `https://developers.vendasta.test/api/v1/user/legacy-${loginAccountId}/permissions/${loginAccountId}`) {
+        expect(init?.method).toBe("HEAD");
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer marketplace-access-token");
+        checkedAccountIds.push(loginAccountId);
+        return new Response(null, { status: 200 });
+      }
+      throw new Error(`Unexpected OIDC request: ${requestUrl}`);
+    };
+    serverOptions = {
+      ...serverOptions,
+      uploadKey: "",
+      publicOrigin: "http://placeholder",
+      outboundFetch,
+      oidc: {
+        issuer,
+        clientId,
+        sessionSecret: "test-session-secret-that-is-longer-than-thirty-two-characters",
+        productAppId,
+        authorizationAccountParameter: "account_id",
+        accessCheckUrlTemplate,
+        marketplacePrivateKey,
+        marketplaceTokenUrl,
+      },
+    };
+    await startTestServer(serverOptions);
+
+    const signIn = async (accountId: string): Promise<string> => {
+      loginAccountId = accountId;
+      const start = await fetch(`${origin}/api/v1/auth/login?accountId=${accountId}&returnTo=%2F`, { redirect: "manual" });
+      expect(start.status).toBe(302);
+      const transactionCookie = start.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+      const providerUrl = new URL(start.headers.get("location")!);
+      expect(providerUrl.searchParams.get("account_id")).toBe(accountId);
+      loginNonce = providerUrl.searchParams.get("nonce") ?? "";
+      const now = Math.floor(Date.now() / 1_000);
+      loginIdToken = await new SignJWT({
+        nonce: loginNonce,
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "crm-test-key" })
+        .setIssuer(issuer)
+        .setAudience(clientId)
+        .setSubject(`user-${loginAccountId}`)
+        .setIssuedAt(now)
+        .setExpirationTime(now + 300)
+        .sign(privateKey);
+      const callback = new URL(`${origin}/api/v1/auth/callback`);
+      callback.searchParams.set("state", providerUrl.searchParams.get("state")!);
+      callback.searchParams.set("code", `code-${accountId}`);
+      const completed = await fetch(callback, { headers: { cookie: transactionCookie }, redirect: "manual" });
+      expect(completed.status, await completed.clone().text()).toBe(303);
+      const setCookies = completed.headers.get("set-cookie") ?? "";
+      const sessionCookie = setCookies.split(",").map((value) => value.trim()).find((value) => value.startsWith("avirasphere_studio_session="))?.split(";", 1)[0] ?? "";
+      expect(sessionCookie).toContain("avirasphere_studio_session=");
+      return sessionCookie;
+    };
+
+    const accountACookie = await signIn("account-a");
+    const session = await fetch(`${origin}/api/v1/auth/session`, { headers: { cookie: accountACookie } });
+    expect(await session.json()).toMatchObject({
+      mode: "oidc",
+      authenticated: true,
+      principal: { accountId: "account-a", name: "Alice Dealer" },
+      navigation: {
+        accountId: "account-a",
+        appId: productAppId,
+        dataUrl: "https://www.smblogin.com/api/user/user-account-a/products-navigation-bar-data/",
+      },
+    });
+    const created = await fetch(`${origin}/api/v1/media/tours`, {
+      method: "POST",
+      headers: { cookie: accountACookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Alice showroom" }),
+    });
+    expect(created.status).toBe(201);
+    const aliceTour = await created.json() as TourRecord;
+
+    const accountBCookie = await signIn("account-b");
+    const accountBList = await fetch(`${origin}/api/v1/media/tours`, { headers: { cookie: accountBCookie } });
+    expect((await accountBList.json() as { items: TourRecord[] }).items).toEqual([]);
+    const crossAccountRead = await fetch(`${origin}/api/v1/media/tours/${aliceTour.id}`, { headers: { cookie: accountBCookie } });
+    expect(crossAccountRead.status).toBe(404);
+    const accountAList = await fetch(`${origin}/api/v1/media/tours`, { headers: { cookie: accountACookie } });
+    expect((await accountAList.json() as { items: TourRecord[] }).items).toMatchObject([{ id: aliceTour.id, title: "Alice showroom" }]);
+    expect(checkedAccountIds).toEqual(["account-a", "account-b"]);
+    expect(marketplaceTokenRequests).toBe(1);
+  });
+
   it("turns an uploaded vehicle walkaround into a real public frame sequence", async () => {
     const created = await fetch(`${origin}/api/v1/media/tours`, {
       method: "POST",

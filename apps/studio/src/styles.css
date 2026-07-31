@@ -63,6 +63,17 @@ a { color: inherit; }
 .dashboard-heading p { margin-bottom: .5rem; color: var(--violet); font-size: .69rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .dashboard-heading h1 { margin-bottom: .45rem; font-size: clamp(2rem, 3.2vw, 3rem); letter-spacing: -.045em; }
 .dashboard-heading span { color: var(--muted); font-size: .93rem; }
+.marketing-showcase { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); min-height: 260px; margin: 0 0 2rem; overflow: hidden; border: 1px solid #dedcf8; border-radius: 14px; background: linear-gradient(110deg, #f5f3ff, #fff 55%); box-shadow: 0 12px 35px rgba(76, 63, 160, .08); }
+.marketing-showcase__copy { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .65rem; padding: clamp(1.3rem, 3vw, 2.35rem); }
+.marketing-showcase__eyebrow { margin: 0; color: var(--violet); font-size: .68rem; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+.marketing-showcase h2 { max-width: 520px; margin: 0; font-size: clamp(1.45rem, 2.5vw, 2.35rem); letter-spacing: -.045em; line-height: 1.05; }
+.marketing-showcase__copy > p:not(.marketing-showcase__eyebrow) { max-width: 510px; margin: 0 0 .2rem; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.marketing-showcase__audiences { display: flex; flex-wrap: wrap; gap: .4rem; margin: .1rem 0 .35rem; }
+.marketing-showcase__audiences span { padding: .33rem .55rem; border-radius: 999px; color: var(--violet-dark); background: #eae7ff; font-size: .66rem; font-weight: 760; }
+.marketing-showcase__visuals { position: relative; min-height: 260px; overflow: hidden; background: #171925; }
+.marketing-showcase__hero { width: 100%; height: 100%; min-height: 260px; display: block; object-fit: cover; object-position: center; }
+.marketing-showcase__social { position: absolute; right: 1.1rem; bottom: 1.1rem; width: 92px; height: 92px; display: block; object-fit: cover; border: 3px solid rgba(255,255,255,.9); border-radius: 10px; box-shadow: 0 12px 28px rgba(9,10,20,.35); }
+@media (max-width: 760px) { .marketing-showcase { grid-template-columns: 1fr; } .marketing-showcase__visuals { min-height: 210px; } .marketing-showcase__hero { min-height: 210px; } }
 .tour-search { width: min(420px, 100%); height: 44px; display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: .55rem; margin-bottom: 1.6rem; padding: 0 .75rem; border: 1px solid #dfe0e7; border-radius: 7px; color: #8a8d9c; background: #fff; }
 .tour-search:focus-within { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(103,87,231,.1); }
 .tour-search input { min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; }
@@ -181,10 +192,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet); outline
 /* Panorama renderer */
 .pano-360 { position: relative; width: 100%; height: 100%; overflow: hidden; background: #13141b; }
 .pano-360 canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-.pano-360 canvas:active { cursor: grabbing; }
+.pano-360 canvas:active, .pano-360 canvas[data-dragging="true"] { cursor: grabbing; }
+.pano-360 canvas:focus-visible { outline: 3px solid color-mix(in srgb, var(--tour-accent, var(--violet)) 80%, white); outline-offset: -3px; }
 .pano-360__status { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #fff; background: #171820; font-size: .8rem; }
 .pano-360__hint { position: absolute; left: 50%; bottom: 1rem; z-index: 3; margin: 0; padding: .45rem .65rem; transform: translateX(-50%); border: 1px solid rgba(255,255,255,.14); border-radius: 99px; color: rgba(255,255,255,.78); background: rgba(12,13,18,.55); backdrop-filter: blur(10px); font-size: .62rem; pointer-events: none; white-space: nowrap; }
 .pano-360__hotspots { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pano-360__controls { position: absolute; right: 1rem; top: 50%; z-index: 6; display: grid; gap: .35rem; transform: translateY(-50%); padding: .35rem; border: 1px solid rgba(255,255,255,.16); border-radius: 12px; background: rgba(12,13,18,.6); box-shadow: 0 10px 30px rgba(0,0,0,.24); backdrop-filter: blur(12px); }
+.pano-360__controls button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; color: #fff; background: rgba(255,255,255,.08); font: 800 1rem/1 system-ui, sans-serif; cursor: pointer; }
+.pano-360__controls button:hover { background: rgba(255,255,255,.18); }
+.pano-360__controls button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.pano-360__controls button[aria-pressed="true"] { color: #fff; background: var(--tour-accent, var(--violet)); }
 .pano-hotspot { position: absolute; display: grid; grid-template-columns: 30px max-content; align-items: center; gap: .35rem; padding: 0; transform: translate(-50%, -50%); border: 0; color: #fff; background: transparent; pointer-events: auto; filter: drop-shadow(0 4px 10px rgba(0,0,0,.38)); }
 .pano-hotspot > span { width: 30px; height: 30px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: var(--tour-accent, var(--violet)); font-size: .75rem; font-weight: 900; }
 .pano-hotspot > small { max-width: 150px; padding: .38rem .55rem; overflow: hidden; border-radius: 4px; background: rgba(20,20,27,.76); backdrop-filter: blur(9px); font-size: .63rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }

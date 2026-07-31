@@ -131,6 +131,28 @@ export class MediaApiError extends Error {
   }
 }
 
+export interface StudioPrincipal {
+  readonly subject: string;
+  readonly accountId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly productNavbarDataUrl?: string;
+}
+
+export interface StudioNavigation {
+  readonly dataUrl: string;
+  readonly accountId: string;
+  readonly appId: string;
+}
+
+export interface StudioSession {
+  readonly mode: "oidc" | "access-key";
+  readonly authenticated: boolean;
+  readonly principal?: StudioPrincipal;
+  readonly navigation?: StudioNavigation;
+  readonly loginUrl?: string;
+}
+
 export const maximumPanoramaBytes = 200 * 1024 * 1024;
 export const maximumSpinBytes = 500 * 1024 * 1024;
 
@@ -180,12 +202,47 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return body;
 }
 
+function authorizationHeaders(uploadKey: string): Record<string, string> {
+  return uploadKey ? { authorization: `Bearer ${uploadKey}` } : {};
+}
+
 function jsonHeaders(uploadKey: string): Record<string, string> {
   return {
     accept: "application/json",
-    authorization: `Bearer ${uploadKey}`,
+    ...authorizationHeaders(uploadKey),
     "content-type": "application/json",
   };
+}
+
+export async function getStudioSession(accountId = "", returnTo = "/"): Promise<StudioSession> {
+  const query = new URLSearchParams();
+  if (accountId) query.set("accountId", accountId);
+  if (returnTo) query.set("returnTo", returnTo);
+  const suffix = query.size ? `?${query.toString()}` : "";
+  try {
+    const response = await fetch(`/api/v1/auth/session${suffix}`, {
+      headers: { accept: "application/json" },
+      credentials: "same-origin",
+    });
+    if (!response.ok) return { mode: "access-key", authenticated: false };
+    const session = await response.clone().json().catch(() => null) as StudioSession | null;
+    if (!session) return { mode: "access-key", authenticated: false };
+    if ((session.mode !== "oidc" && session.mode !== "access-key") || typeof session.authenticated !== "boolean") {
+      return { mode: "access-key", authenticated: false };
+    }
+    return session;
+  } catch {
+    return { mode: "access-key", authenticated: false };
+  }
+}
+
+export async function logoutStudioSession(): Promise<void> {
+  const response = await fetch("/api/v1/auth/logout", {
+    method: "POST",
+    headers: { accept: "application/json" },
+    credentials: "same-origin",
+  });
+  if (!response.ok) await parseResponse<never>(response);
 }
 
 export async function listTours(signal?: AbortSignal): Promise<readonly TourRecord[]> {
@@ -230,7 +287,7 @@ export async function uploadTourScene(
     method: "POST",
     headers: {
       accept: "application/json",
-      authorization: `Bearer ${uploadKey}`,
+      ...authorizationHeaders(uploadKey),
       "content-type": sceneContentType(file, kind),
       "x-original-filename": encodeURIComponent(file.name),
       "x-scene-title": encodeURIComponent(title),
@@ -261,7 +318,7 @@ export interface GooglePlace {
 
 export async function getGoogleConnectionStatus(uploadKey: string, signal?: AbortSignal): Promise<GoogleConnectionStatus> {
   const response = await fetch("/api/v1/media/google/status", {
-    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
     signal,
   });
   return parseResponse<GoogleConnectionStatus>(response);
@@ -279,7 +336,7 @@ export async function beginGoogleConnection(uploadKey: string): Promise<string> 
 export async function disconnectGoogle(uploadKey: string): Promise<void> {
   const response = await fetch("/api/v1/media/google/oauth", {
     method: "DELETE",
-    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
   });
   if (!response.ok) await parseResponse<never>(response);
 }
@@ -322,7 +379,7 @@ export async function updateTour(id: string, update: TourUpdate, uploadKey: stri
 export async function publishTour(id: string, uploadKey: string): Promise<TourRecord> {
   const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/publish`, {
     method: "POST",
-    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
   });
   return parseResponse<TourRecord>(response);
 }
@@ -330,7 +387,7 @@ export async function publishTour(id: string, uploadKey: string): Promise<TourRe
 export async function cloneTour(id: string, uploadKey: string): Promise<TourRecord> {
   const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/clone`, {
     method: "POST",
-    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
   });
   return parseResponse<TourRecord>(response);
 }
@@ -338,7 +395,7 @@ export async function cloneTour(id: string, uploadKey: string): Promise<TourReco
 export async function archiveTour(id: string, uploadKey: string): Promise<void> {
   const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: { accept: "application/json", authorization: `Bearer ${uploadKey}` },
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
   });
   if (!response.ok) await parseResponse<never>(response);
 }
@@ -369,7 +426,7 @@ export async function uploadPanorama(
   const response = await fetch("/api/v1/media/panoramas", {
     method: "POST",
     headers: {
-      authorization: `Bearer ${uploadKey}`,
+      ...authorizationHeaders(uploadKey),
       "content-type": "image/jpeg",
       "x-inventory-item-id": item.id,
       "x-stock-number": item.stockNumber,

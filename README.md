@@ -12,14 +12,14 @@ The VPS staging deployment accepts operator-authorized, explicitly selected pano
 - the media API validates panorama structure and approximately 2:1 geometry, validates flat JPEG/PNG images, and uses FFmpeg to decode bounded MP4/MOV walkarounds into immutable 12–72-frame spin sequences;
 - mutable draft metadata is separate from immutable published revision files;
 - editing a published tour never mutates the active public revision;
-- source retrieval requires the Studio bearer credential, while derivatives and published manifests are public by design;
+- source retrieval requires an account-scoped Studio session or the emergency bearer credential, while derivatives and published manifests are public by design;
 - archive operations remove a tour from the dashboard without erasing preserved sources or revision files;
 - the optional legacy shadow API still binds to `127.0.0.1`, accepts only GET/HEAD, and is not imported by the shipped Studio UI;
 - the readiness auditor opens SQLite with `readonly` plus `query_only`, targets loopback HTTP only, sends GET/HEAD only, never repairs state, and always reports production deployment as blocked;
 - local UI/API responses deny sensitive browser capabilities and framing; API JSON uses a deny-all CSP, and production builds emit no source maps;
 - the ignored `var/shadow.sqlite` database and its WAL/shared-memory sidecars are forced to owner-only permissions and contain synthetic snapshots, normalized media-manifest evidence, and append-only local provenance only;
 - the ignored `var/dev-read-token` is generated with owner-only permissions and injected by the Vite gateway, never shipped to browser code;
-- optional Google publication requires explicit operator confirmation plus a separately authorized Google account; no Dykes inventory source, CRM, dealer-website write adapter, or general processing worker is connected.
+- optional Google publication requires explicit operator confirmation plus a separately authorized, account-scoped Google connection; Business Center identity can be connected without granting any CRM data, dealer-website write, or general processing-worker access.
 
 ## Application routes
 
@@ -33,6 +33,8 @@ The VPS staging deployment accepts operator-authorized, explicitly selected pano
 | `/pano/{id}` | Backward-compatible legacy one-scene viewer | Legacy panorama record |
 
 See the full [application index and route map](docs/INDEX.md).
+
+Business Center account launches, OIDC environment values, tenant migration, trusted framing, and Vendor Center project-template setup are documented in [Business Center SSO and project setup](docs/business-center-sso.md).
 
 ## Run locally
 
@@ -53,7 +55,7 @@ npm run check
 
 ## VPS staging deployment
 
-The Studio and tour service are built on the Hermes VPS using [`deploy/docker-compose.yml`](deploy/docker-compose.yml). Traefik serves both over HTTPS at `dealer-studio.2-24-84-30.sslip.io`. The media service uses a persistent host volume, requires a VPS-held bearer key for draft mutations, preserves originals, uses FFmpeg for vehicle-spin frame extraction, generates immutable web derivatives, writes immutable publish revisions, and exposes stable public share/embed routes. No CRM or dealer-website write adapter is connected.
+The Studio and tour service are built on the Hermes VPS using [`deploy/docker-compose.yml`](deploy/docker-compose.yml). Traefik serves both over HTTPS at `dealer-studio.2-24-84-30.sslip.io`. The media service uses a persistent host volume, accepts verified account-scoped Business Center sessions or an optional VPS-held emergency key for draft mutations, preserves originals, uses FFmpeg for vehicle-spin frame extraction, generates immutable web derivatives, writes immutable publish revisions, and exposes stable public share/embed routes. The identity boundary does not add a CRM data or dealer-website write adapter.
 
 ### Google Maps / Street View setup
 
@@ -129,4 +131,4 @@ The earlier synthetic inventory/control-plane packages remain isolated research 
 
 Behavioral requirements came from the clean-room evidence workspace at `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis`. No vendor source, copy, layout, brand assets, private media, credentials, or authenticated data was transferred into this implementation.
 
-The next safe move is a production identity/authentication design and authoritative workflow-command, object-media, job, and public-revision storage. The normalized finding/publish-check/media-manifest projections remain synthetic observation evidence only. That foundation is followed by the separately authorized Dykes read-only adapter described in [next-production-slice.md](docs/next-production-slice.md)—not a production deployment.
+The account-scoped Vendasta OIDC identity foundation is implemented, including contextual `account_id` authorization, the required post-login account-access check, verified UserInfo, and the Business Center product navbar. Production activation still requires the Vendor Center client registration and secure deployment of its generated secret. The next infrastructure move is authoritative workflow-command, object-media, durable job, backup, and public-revision storage. The normalized finding/publish-check/media-manifest projections remain synthetic observation evidence only. That foundation is followed by the separately authorized Dykes read-only adapter described in [next-production-slice.md](docs/next-production-slice.md)—not a production deployment.

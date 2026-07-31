@@ -75,6 +75,35 @@ describe("Avirasphere 360 Studio", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("uses the CRM session as Studio access and shows the current Business Center project", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/v1/auth/session")) {
+        return json({
+          mode: "oidc",
+          authenticated: true,
+          principal: {
+            subject: "crm-user-1",
+            accountId: "dealer-account-42",
+            name: "Jordan Dealer",
+            email: "jordan@example.test",
+          },
+        });
+      }
+      if (url === "/api/v1/media/tours") return json({ items: [] });
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
+    render(<App />);
+
+    expect(await screen.findByText("Business Center project · dealer-account-42")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Jordan Dealer · Sign out/ })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "New Tour" })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Name your tour" });
+    expect(within(dialog).queryByLabelText("Studio access password")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/belongs only to the current Business Center client account/)).toBeInTheDocument();
+  });
+
   it("uses the two-step New Tour flow to create a tour and upload a true 2:1 panorama", async () => {
     const user = userEvent.setup();
     const emptyTour = tour({ scenes: [], initialSceneId: null, coverUrl: null });

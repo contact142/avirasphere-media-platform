@@ -63,7 +63,7 @@ Still required before any Dykes connection:
 
 ## Stage 1 — service foundation
 
-- Replace local scope headers with authenticated API/BFF identity and server-derived tenant authorization.
+- Replace local shadow-API scope headers with authenticated API/BFF identity and server-derived tenant authorization. The separate tour media API already has an account-scoped OIDC session boundary.
 - Keep source observations—including the normalized finding/publish-check/synthetic-media read models—distinct from operator commands, then add authoritative workflow-command, media-asset, processing-job, and public-revision storage with an explicit production evidence lifecycle.
 - Use immutable source object keys and versioned derivative manifests.
 - Add externally supplied idempotency/correlation keys, extend structured audit to future command/job boundaries, and design retries with limits plus dead-letter handling.
@@ -116,10 +116,10 @@ Publishing remains blocked until an operator separately authorizes production mu
 
 - No authoritative Dykes source contract is connected.
 - No Dykes website repository or embed owner is present in this workspace.
-- A local synthetic read API and disposable snapshot database exist; the VPS panorama service is isolated staging storage, not a production database, queue, object store, or trusted user-identity boundary.
+- A local synthetic read API and disposable snapshot database exist; the VPS panorama service has an account-scoped OIDC boundary but remains isolated staging storage, not a production database, queue, or object store.
 - Uploaded sources are password-protected and derivatives have public URLs, but there is no CDN, backup/retention policy, resumable inbound source upload, moderation, or production signed-delivery model yet.
 - No approved real vehicle media has been imported.
-- Tour Studio proves authenticated immutable panorama/image/spin creation and separately authorized Google Street View submission. Production promotion still requires trusted identity, tenant authorization, object storage, resumable inbound ingestion, durable processing jobs, moderation, backup, and retention policy.
+- Tour Studio proves account-scoped panorama/image/spin creation, immutable publication, and separately authorized per-account Google Street View submission. Production promotion still requires Vendor Center identity registration, object storage, resumable inbound ingestion, durable processing jobs, moderation, backup, and retention policy.
 - No authoritative Dykes workflow, inventory, CRM, or dealer-website mutation authorization has been granted by this implementation work; Google publication authority is separately provided by the connected Google account and reconfirmed per request.
 - The current reconciliation contains deliberate synthetic stale/conflict blockers and is test evidence only; a separately authorized Dykes shadow cohort must reconcile healthy before promotion.
 

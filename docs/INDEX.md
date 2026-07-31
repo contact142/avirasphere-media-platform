@@ -1,6 +1,6 @@
 # Application index and sitemap
 
-Last updated: 2026-07-17.
+Last updated: 2026-07-30.
 
 This is the canonical index for the implementation workspace. It complements the broader public-site and feature corpus in `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/index`.
 
@@ -17,12 +17,16 @@ This is the canonical index for the implementation workspace. It complements the
 
 The Vite/Nginx history fallback serves all UI paths. Media upload, draft editing, cloning, archiving, hosted publication, Google OAuth, and Google Street View publication are explicit authenticated actions against the separate media API.
 
-The staging stack is defined in `deploy/` and served at `https://dealer-studio.2-24-84-30.sslip.io/`. Nginx provides SPA fallback, immutable hashed-asset caching, CSP, HSTS, capability denial, and no-store HTML. Studio routes remain non-embeddable; `/tour/{id}?embed=1` and legacy `/pano/{id}?embed=1` use the embed response policy. Traefik routes `/api/v1/media*` and `/media/*` to the persistent media service.
+The staging stack is defined in `deploy/` and served at `https://dealer-studio.2-24-84-30.sslip.io/`. Nginx provides SPA fallback, immutable hashed-asset caching, CSP, HSTS, capability denial, and no-store HTML. Dashboard and editor routes permit only `crm.avirasphere.com` as their Business Center frame ancestor; public `/tour/{id}?embed=1` and legacy `/pano/{id}?embed=1` use the broader public embed policy. Traefik routes `/api/v1/auth*`, `/api/v1/media*`, and `/media/*` to the persistent media service.
 
 ## VPS tour API route sitemap
 
 | Method and route | Purpose | Mutation |
 | --- | --- | --- |
+| `GET /api/v1/auth/session` | report access-key or OIDC mode and the verified CRM principal | None |
+| `GET /api/v1/auth/login` | begin an account-bound Authorization Code + PKCE login | Short-lived signed transaction cookie |
+| `GET /api/v1/auth/callback` | verify state, nonce, issuer, audience, signature, and account claim | Signed HttpOnly Studio session |
+| `POST /api/v1/auth/logout` | clear the Studio session | Session removal |
 | `GET /api/v1/media/tours` | list card-safe tour summaries and scenes | None |
 | `POST /api/v1/media/tours` | create an authenticated tour draft | Draft create |
 | `GET /api/v1/media/tours/:tourId` | read the current tour draft | None |
@@ -43,7 +47,7 @@ The staging stack is defined in `deploy/` and served at `https://dealer-studio.2
 | `GET /media/tours/:tourId/:sceneId/source.{jpg,png,mp4,mov}` | retrieve a preserved original with byte-range support | Authenticated read |
 | `GET/POST /api/v1/media/panoramas` | backward-compatible legacy one-scene records | Legacy create/read |
 
-Published revision files and source media are never mutated. The Studio bearer key and Google credentials are held only in the VPS deployment environment; neither is bundled into the client or returned by the API. Google refresh credentials are encrypted at rest. The machine-readable contract is [`apps/media-api/openapi.json`](../apps/media-api/openapi.json).
+Published revision files and source media are never mutated. In CRM mode, verified account identity scopes draft reads, writes, clones, archives, and Google credentials. The optional Studio bearer key and Google credentials are held only in the VPS deployment environment; neither is bundled into the client or returned by the API. Google refresh credentials are encrypted at rest. The machine-readable contract is [`apps/media-api/openapi.json`](../apps/media-api/openapi.json).
 
 ## Local API route sitemap
 
@@ -113,8 +117,9 @@ Even when those conditions pass, the current publish control remains disabled be
 ## Test index
 
 - `packages/contracts/src/index.test.ts` — queue filtering, publish gates, next actions, strict media-manifest/asset validation, and delivery-fallback selection.
-- `apps/studio/src/App.test.tsx` — focused tour library, two-step creation, multi-scene linking/linkback, publishing, share/embed output, and public scene navigation.
-- `apps/media-api/src/app.test.ts` — authentication, equirectangular validation, real spin-frame delivery, Google configuration gates, multi-scene draft persistence, stable immutable public revisions, derivative delivery, cloning, archive, and legacy compatibility.
+- `apps/studio/src/App.test.tsx` — focused tour library, CRM session presentation, two-step creation, multi-scene linking/linkback, publishing, share/embed output, and public scene navigation.
+- `apps/studio/src/components/panoControls.test.ts` — FOV bounds, FOV-aware drag sensitivity, wheel normalization, pinch zoom, damping, and smoothing.
+- `apps/media-api/src/app.test.ts` — OIDC login and tenant isolation, access-key authentication, equirectangular validation, real spin-frame delivery, Google configuration gates, multi-scene draft persistence, stable immutable public revisions, derivative delivery, cloning, archive, and legacy compatibility.
 - `packages/local-read-auth/src/index.test.ts` — private file mode, idempotent generation, malformed/different token rejection.
 - `packages/shadow-service/src/index.test.ts` — tenant isolation, bounded search, duplicate identity, freshness/conflict reconciliation, workflow/ingestion pagination, and manifest/inventory consistency.
 - `packages/shadow-persistence/src/index.test.ts` — schema-v2-to-v7 migration/backfill, storage-enforced ledger/media immutability, canonical normalized inventory/evidence projection, categorical ingestion runs, media import conflict protection, immutable identity, observed workflow/sync/missing-item events, idempotency, cursor/replay protection, and close/reopen durability.
@@ -127,6 +132,7 @@ Even when those conditions pass, the current publish control remains disabled be
 ## Documentation index
 
 - [Architecture](architecture.md)
+- [Business Center SSO and project setup](business-center-sso.md)
 - [CloudPano Studio behavior map](cloudstudio-map.md)
 - [Next production slice](next-production-slice.md)
 - [Repository overview](../README.md)

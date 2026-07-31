@@ -10,3 +10,7 @@ var/
 .env
 .env.*
 !.env.example
+deploy/secrets/
+graphify-out/.graphify_learning.json
+graphify-out/.vocab.txt
+graphify-out/reflections/

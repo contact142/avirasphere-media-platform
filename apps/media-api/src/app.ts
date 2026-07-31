@@ -8,6 +8,13 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import {
+  handleStudioAuthRoute,
+  readStudioSession,
+  StudioAuthError,
+  type StudioOidcOptions,
+  type StudioPrincipal,
+} from "./studioAuth.js";
 
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
@@ -114,6 +121,7 @@ export interface TourRecord {
 }
 
 interface StoredTour extends Omit<TourRecord, "status" | "coverUrl" | "scenes" | "legacy" | "revisionId"> {
+  readonly accountId?: string;
   readonly activeRevisionId: string | null;
   readonly archivedAt?: string;
   readonly scenes: readonly StoredTourScene[];
@@ -153,6 +161,8 @@ export interface MediaServerOptions {
   readonly dataDir: string;
   readonly uploadKey: string;
   readonly publicOrigin: string;
+  readonly oidc?: StudioOidcOptions;
+  readonly legacyAccountId?: string;
   readonly googleClientId?: string;
   readonly googleClientSecret?: string;
   readonly googleMapsApiKey?: string;
@@ -180,6 +190,7 @@ interface GoogleTokenSet {
 
 interface GoogleOauthState {
   readonly expiresAt: number;
+  readonly accountId: string | null;
 }
 
 const googleOauthStates = new Map<string, GoogleOauthState>();
@@ -206,7 +217,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 }
 
 function sendError(response: ServerResponse, error: unknown): void {
-  const problem = error instanceof HttpError
+  const problem = error instanceof HttpError || error instanceof StudioAuthError
     ? error
     : new HttpError(500, "internal_error", "The media service could not complete the request.");
   sendJson(response, problem.status, { code: problem.code, message: problem.message });
@@ -244,6 +255,7 @@ function requireFileName(request: IncomingMessage): string {
 }
 
 function isAuthorized(request: IncomingMessage, expectedKey: string): boolean {
+  if (expectedKey.length < 24) return false;
   const prefix = "Bearer ";
   const authorization = header(request, "authorization");
   if (!authorization.startsWith(prefix)) return false;
@@ -252,10 +264,41 @@ function isAuthorized(request: IncomingMessage, expectedKey: string): boolean {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
-function requireAuthorization(request: IncomingMessage, options: MediaServerOptions): void {
-  if (!isAuthorized(request, options.uploadKey)) {
-    throw new HttpError(401, "upload_unauthorized", "A valid Studio access password is required.");
+type StudioAuthorization =
+  | { readonly kind: "access-key"; readonly principal: null }
+  | { readonly kind: "session"; readonly principal: StudioPrincipal };
+
+function requireAuthorization(request: IncomingMessage, options: MediaServerOptions): StudioAuthorization {
+  if (isAuthorized(request, options.uploadKey)) return { kind: "access-key", principal: null };
+  const principal = readStudioSession(request, options.oidc);
+  if (principal) {
+    const requestOrigin = header(request, "origin");
+    const mutating = request.method !== "GET" && request.method !== "HEAD";
+    if ((mutating && !requestOrigin) || (requestOrigin && requestOrigin !== new URL(options.publicOrigin).origin)) {
+      throw new HttpError(403, "invalid_origin", "The Studio request origin is invalid.");
+    }
+    return { kind: "session", principal };
   }
+  throw new HttpError(
+    401,
+    options.oidc ? "studio_session_required" : "upload_unauthorized",
+    options.oidc ? "Sign in through Avirasphere Business Center to access this Studio project." : "A valid Studio access password is required.",
+  );
+}
+
+function tourAccountId(tour: StoredTour, options: MediaServerOptions): string | null {
+  return tour.accountId ?? options.legacyAccountId ?? null;
+}
+
+function requireTourAccess(tour: StoredTour, authorization: StudioAuthorization, options: MediaServerOptions): void {
+  if (authorization.kind === "access-key") return;
+  if (tourAccountId(tour, options) !== authorization.principal.accountId) {
+    throw new HttpError(404, "not_found", "Tour not found.");
+  }
+}
+
+function authorizationAccountId(authorization: StudioAuthorization): string | null {
+  return authorization.kind === "session" ? authorization.principal.accountId : null;
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -525,20 +568,25 @@ async function listStoredTours(dataDir: string): Promise<StoredTour[]> {
   return tours.filter((tour): tour is StoredTour => tour !== null && !tour.archivedAt);
 }
 
-async function listTours(options: MediaServerOptions): Promise<TourRecord[]> {
+async function listTours(options: MediaServerOptions, authorization?: StudioAuthorization): Promise<TourRecord[]> {
   const origin = options.publicOrigin.replace(/\/$/, "");
   const [storedTours, legacyRecords] = await Promise.all([
     listStoredTours(options.dataDir),
     listRecords(options.dataDir, null),
   ]);
+  const accountId = authorization?.kind === "session" ? authorization.principal.accountId : null;
   return [
-    ...storedTours.map(publicTour),
-    ...legacyRecords.map((record) => legacyTour(record as StoredPanorama, origin)),
+    ...storedTours
+      .filter((tour) => !accountId || tourAccountId(tour, options) === accountId)
+      .map(publicTour),
+    ...legacyRecords
+      .filter(() => !accountId || options.legacyAccountId === accountId)
+      .map((record) => legacyTour(record as StoredPanorama, origin)),
   ].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
 async function createTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const body = objectValue(await readJson(request));
   const title = cleanText(body.title, "Tour title", 120);
   const stockNumber = cleanText(body.stockNumber, "Stock number", 50, false);
@@ -552,6 +600,7 @@ async function createTour(request: IncomingMessage, response: ServerResponse, op
   const origin = options.publicOrigin.replace(/\/$/, "");
   const tour: StoredTour = {
     id,
+    ...(authorizationAccountId(authorization) ? { accountId: authorizationAccountId(authorization)! } : {}),
     title,
     inventoryItemId,
     stockNumber,
@@ -679,7 +728,7 @@ function sourceExtension(kind: TourSceneKind, contentType: string): string {
 }
 
 async function uploadTourScene(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const kind = sceneKindFromRequest(request);
   const contentType = header(request, "content-type").split(";", 1)[0].toLowerCase();
   const accepted = kind === "panorama"
@@ -696,6 +745,7 @@ async function uploadTourScene(request: IncomingMessage, response: ServerRespons
     throw new HttpError(415, "unsupported_media", message);
   }
   const tour = await readTour(options.dataDir, tourId);
+  requireTourAccess(tour, authorization, options);
   const originalFileName = requireFileName(request);
   let title = originalFileName.replace(/\.[^.]+$/, "").slice(0, 100) || `Scene ${tour.scenes.length + 1}`;
   const encodedTitle = header(request, "x-scene-title");
@@ -790,8 +840,9 @@ async function uploadTourScene(request: IncomingMessage, response: ServerRespons
 }
 
 async function updateTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const current = await readTour(options.dataDir, tourId);
+  requireTourAccess(current, authorization, options);
   const body = objectValue(await readJson(request));
   let scenes = current.scenes;
   if (body.scenes !== undefined) {
@@ -852,8 +903,9 @@ async function updateTour(request: IncomingMessage, response: ServerResponse, op
 }
 
 async function publishTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const tour = await readTour(options.dataDir, tourId);
+  requireTourAccess(tour, authorization, options);
   if (tour.scenes.length === 0) throw new HttpError(422, "tour_empty", "Add at least one panorama before publishing.");
   const sceneIds = new Set(tour.scenes.map((scene) => scene.id));
   for (const scene of tour.scenes) {
@@ -896,8 +948,9 @@ async function readPublishedTour(options: MediaServerOptions, id: string): Promi
 }
 
 async function cloneTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const source = await readTour(options.dataDir, tourId);
+  requireTourAccess(source, authorization, options);
   const now = new Date().toISOString();
   const id = randomUUID();
   const origin = options.publicOrigin.replace(/\/$/, "");
@@ -905,6 +958,7 @@ async function cloneTour(request: IncomingMessage, response: ServerResponse, opt
   const clone: StoredTour = {
     ...sourceWithoutGoogle,
     id,
+    ...(authorizationAccountId(authorization) ? { accountId: authorizationAccountId(authorization)! } : {}),
     title: `${source.title} (Copy)`.slice(0, 120),
     createdAt: now,
     updatedAt: now,
@@ -920,8 +974,9 @@ async function cloneTour(request: IncomingMessage, response: ServerResponse, opt
 }
 
 async function archiveTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   const tour = await readTour(options.dataDir, tourId);
+  requireTourAccess(tour, authorization, options);
   await writeTour(options.dataDir, { ...tour, archivedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
   response.writeHead(204, secureHeaders("application/json; charset=utf-8"));
   response.end();
@@ -947,17 +1002,19 @@ function requireGoogleConfiguration(options: MediaServerOptions): void {
 }
 
 function googleTokenKey(options: MediaServerOptions): Buffer {
-  return createHash("sha256").update(`avirasphere-google-token-v1:${options.uploadKey}`).digest();
+  const secret = options.uploadKey || options.oidc?.sessionSecret || "";
+  return createHash("sha256").update(`avirasphere-google-token-v1:${secret}`).digest();
 }
 
-function googleTokenPath(options: MediaServerOptions): string {
-  return join(options.dataDir, "integrations", "google-street-view.json");
+function googleTokenPath(options: MediaServerOptions, accountId: string | null): string {
+  const suffix = accountId ? `.${createHash("sha256").update(accountId).digest("hex").slice(0, 24)}` : "";
+  return join(options.dataDir, "integrations", `google-street-view${suffix}.json`);
 }
 
-async function readGoogleTokens(options: MediaServerOptions): Promise<GoogleTokenSet | null> {
+async function readGoogleTokens(options: MediaServerOptions, accountId: string | null): Promise<GoogleTokenSet | null> {
   let stored: { version?: unknown; iv?: unknown; tag?: unknown; ciphertext?: unknown };
   try {
-    stored = JSON.parse(await readFile(googleTokenPath(options), "utf8")) as typeof stored;
+    stored = JSON.parse(await readFile(googleTokenPath(options, accountId), "utf8")) as typeof stored;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new HttpError(500, "google_auth_unavailable", "The saved Google connection could not be read.");
@@ -977,7 +1034,7 @@ async function readGoogleTokens(options: MediaServerOptions): Promise<GoogleToke
   }
 }
 
-async function writeGoogleTokens(options: MediaServerOptions, tokens: GoogleTokenSet): Promise<void> {
+async function writeGoogleTokens(options: MediaServerOptions, tokens: GoogleTokenSet, accountId: string | null): Promise<void> {
   const directory = join(options.dataDir, "integrations");
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const iv = randomBytes(12);
@@ -991,7 +1048,7 @@ async function writeGoogleTokens(options: MediaServerOptions, tokens: GoogleToke
   });
   const temporary = join(directory, `google-street-view.${randomUUID()}.tmp`);
   await writeFile(temporary, body, { mode: 0o600, flag: "wx" });
-  await rename(temporary, googleTokenPath(options));
+  await rename(temporary, googleTokenPath(options, accountId));
 }
 
 async function googleTokenRequest(options: MediaServerOptions, parameters: URLSearchParams, currentRefreshToken = ""): Promise<GoogleTokenSet> {
@@ -1021,9 +1078,9 @@ async function googleTokenRequest(options: MediaServerOptions, parameters: URLSe
   };
 }
 
-async function googleAccessToken(options: MediaServerOptions): Promise<string> {
+async function googleAccessToken(options: MediaServerOptions, accountId: string | null): Promise<string> {
   requireGoogleConfiguration(options);
-  const current = await readGoogleTokens(options);
+  const current = await readGoogleTokens(options, accountId);
   if (!current) throw new HttpError(409, "google_not_connected", "Connect a Google account before publishing to Street View.");
   if (current.expiresAt > Date.now() + 60_000) return current.accessToken;
   const refreshed = await googleTokenRequest(options, new URLSearchParams({
@@ -1032,14 +1089,15 @@ async function googleAccessToken(options: MediaServerOptions): Promise<string> {
     grant_type: "refresh_token",
     refresh_token: current.refreshToken,
   }), current.refreshToken);
-  await writeGoogleTokens(options, refreshed);
+  await writeGoogleTokens(options, refreshed, accountId);
   return refreshed.accessToken;
 }
 
 async function googleConnectionStatus(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
+  const accountId = authorizationAccountId(authorization);
   const missing = googleMissingConfiguration(options);
-  const tokens = missing.length === 0 ? await readGoogleTokens(options) : null;
+  const tokens = missing.length === 0 ? await readGoogleTokens(options, accountId) : null;
   sendJson(response, 200, {
     configured: missing.length === 0,
     connected: Boolean(tokens),
@@ -1051,16 +1109,16 @@ async function googleConnectionStatus(request: IncomingMessage, response: Server
 }
 
 async function beginGoogleOauth(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   requireGoogleConfiguration(options);
   await readJson(request);
   const state = randomBytes(24).toString("base64url");
-  googleOauthStates.set(state, { expiresAt: Date.now() + 10 * 60_000 });
+  googleOauthStates.set(state, { expiresAt: Date.now() + 10 * 60_000, accountId: authorizationAccountId(authorization) });
   for (const [candidate, record] of googleOauthStates) {
     if (record.expiresAt < Date.now()) googleOauthStates.delete(candidate);
   }
-  const authorization = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  authorization.search = new URLSearchParams({
+  const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorizationUrl.search = new URLSearchParams({
     client_id: options.googleClientId!,
     redirect_uri: googleRedirectUri(options),
     response_type: "code",
@@ -1070,7 +1128,7 @@ async function beginGoogleOauth(request: IncomingMessage, response: ServerRespon
     prompt: "consent",
     state,
   }).toString();
-  sendJson(response, 200, { authorizationUrl: authorization.toString() });
+  sendJson(response, 200, { authorizationUrl: authorizationUrl.toString() });
 }
 
 function sendOauthResult(response: ServerResponse, options: MediaServerOptions, success: boolean, message: string): void {
@@ -1107,7 +1165,7 @@ async function finishGoogleOauth(response: ServerResponse, options: MediaServerO
       grant_type: "authorization_code",
       redirect_uri: googleRedirectUri(options),
     }));
-    await writeGoogleTokens(options, tokens);
+    await writeGoogleTokens(options, tokens, savedState.accountId);
     sendOauthResult(response, options, true, "You can close this window and continue publishing in Studio.");
   } catch (error) {
     sendOauthResult(response, options, false, error instanceof Error ? error.message : "Google authorization failed.");
@@ -1115,8 +1173,8 @@ async function finishGoogleOauth(response: ServerResponse, options: MediaServerO
 }
 
 async function disconnectGoogle(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
-  requireAuthorization(request, options);
-  await unlink(googleTokenPath(options)).catch((error: NodeJS.ErrnoException) => {
+  const authorization = requireAuthorization(request, options);
+  await unlink(googleTokenPath(options, authorizationAccountId(authorization))).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
   });
   response.writeHead(204, secureHeaders("application/json; charset=utf-8"));
@@ -1350,7 +1408,7 @@ async function updateGooglePhoto(options: MediaServerOptions, accessToken: strin
 }
 
 async function publishTourToGoogle(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
-  requireAuthorization(request, options);
+  const authorization = requireAuthorization(request, options);
   requireGoogleConfiguration(options);
   const body = objectValue(await readJson(request));
   if (body.confirmed !== true) throw new HttpError(400, "google_confirmation_required", "Confirm that you are authorized to publish these panoramas to Google Maps.");
@@ -1360,11 +1418,12 @@ async function publishTourToGoogle(request: IncomingMessage, response: ServerRes
   const latitude = boundedNumber(body.latitude, "Place latitude", -90, 90);
   const longitude = boundedNumber(body.longitude, "Place longitude", -180, 180);
   const tour = await readTour(options.dataDir, tourId);
+  requireTourAccess(tour, authorization, options);
   if (!tour.activeRevisionId) throw new HttpError(422, "tour_not_published", "Publish the hosted tour before submitting its panoramas to Google Maps.");
   const eligibleScenes = tour.scenes.filter((scene) => (scene.kind ?? "panorama") === "panorama" && scene.width >= GOOGLE_MIN_WIDTH && scene.height >= GOOGLE_MIN_HEIGHT);
   if (eligibleScenes.length === 0) throw new HttpError(422, "google_no_eligible_scenes", "No panorama meets Google's 3840 by 1920 minimum for Street View.");
   if (eligibleScenes.length > 100) throw new HttpError(422, "google_too_many_scenes", "Google indoor tours can contain up to 100 photos in one submission.");
-  const accessToken = await googleAccessToken(options);
+  const accessToken = await googleAccessToken(options, authorizationAccountId(authorization));
   let working: StoredTour = tour;
   let publication: GooglePublication = {
     status: "publishing",
@@ -1501,16 +1560,31 @@ async function streamAsset(request: IncomingMessage, response: ServerResponse, p
 }
 
 export function createMediaServer(options: MediaServerOptions): Server {
-  if (options.uploadKey.length < 24) throw new Error("MEDIA_UPLOAD_KEY must contain at least 24 characters");
+  if ((!options.oidc && options.uploadKey.length < 24) || (options.uploadKey.length > 0 && options.uploadKey.length < 24)) {
+    throw new Error("MEDIA_UPLOAD_KEY must be blank in SSO-only mode or contain at least 24 characters");
+  }
+  if (
+    options.oidc
+    && (
+      !options.oidc.issuer
+      || !options.oidc.clientId
+      || (!options.oidc.accountClaim && !options.oidc.accessCheckUrlTemplate)
+      || options.oidc.sessionSecret.length < 32
+    )
+  ) {
+    throw new Error("OIDC issuer, client ID, account access check or claim, and a 32+ character session secret are required");
+  }
   return createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", options.publicOrigin);
+      if (await handleStudioAuthRoute(request, response, options, url)) return;
       if (request.method === "GET" && url.pathname === "/healthz") {
         sendJson(response, 200, { status: "ok", writes: "authenticated-tour-drafts-and-immutable-published-revisions" });
         return;
       }
       if (url.pathname === "/api/v1/media/tours" && request.method === "GET") {
-        sendJson(response, 200, { items: await listTours(options) });
+        const authorization = options.oidc ? requireAuthorization(request, options) : undefined;
+        sendJson(response, 200, { items: await listTours(options, authorization) });
         return;
       }
       if (url.pathname === "/api/v1/media/tours" && request.method === "POST") {
@@ -1564,11 +1638,24 @@ export function createMediaServer(options: MediaServerOptions): Server {
       }
       const tourMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})$/);
       if (tourMatch && request.method === "GET") {
+        let tour: StoredTour | null = null;
         try {
-          sendJson(response, 200, publicTour(await readTour(options.dataDir, tourMatch[1])));
+          tour = await readTour(options.dataDir, tourMatch[1]);
         } catch {
-          sendJson(response, 200, legacyTour(await readRecord(options.dataDir, tourMatch[1]), options.publicOrigin.replace(/\/$/, "")));
+          // Backward-compatible legacy records are resolved below.
         }
+        if (tour) {
+          if (options.oidc) requireTourAccess(tour, requireAuthorization(request, options), options);
+          sendJson(response, 200, publicTour(tour));
+          return;
+        }
+        if (options.oidc) {
+          const authorization = requireAuthorization(request, options);
+          if (authorization.kind === "session" && options.legacyAccountId !== authorization.principal.accountId) {
+            throw new HttpError(404, "not_found", "Tour not found.");
+          }
+        }
+        sendJson(response, 200, legacyTour(await readRecord(options.dataDir, tourMatch[1]), options.publicOrigin.replace(/\/$/, "")));
         return;
       }
       if (tourMatch && request.method === "PATCH") {
@@ -1601,8 +1688,10 @@ export function createMediaServer(options: MediaServerOptions): Server {
       }
       const tourAssetMatch = url.pathname.match(/^\/media\/tours\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(preview|source)\.(jpg|png|mp4|mov)$/);
       if (request.method === "GET" && tourAssetMatch) {
-        if (tourAssetMatch[3] === "source" && !isAuthorized(request, options.uploadKey)) {
-          throw new HttpError(401, "source_unauthorized", "A valid Studio access password is required to retrieve an original.");
+        if (tourAssetMatch[3] === "source") {
+          const authorization = requireAuthorization(request, options);
+          const tour = await readTour(options.dataDir, tourAssetMatch[1]);
+          requireTourAccess(tour, authorization, options);
         }
         const types: Record<string, string> = { jpg: "image/jpeg", png: "image/png", mp4: "video/mp4", mov: "video/quicktime" };
         await streamAsset(request, response, join(options.dataDir, "tour-media", tourAssetMatch[1], tourAssetMatch[2], `${tourAssetMatch[3]}.${tourAssetMatch[4]}`), types[tourAssetMatch[4]] ?? "application/octet-stream", tourAssetMatch[3] === "preview");
@@ -1611,8 +1700,15 @@ export function createMediaServer(options: MediaServerOptions): Server {
       const assetMatch = url.pathname.match(/^\/media\/([a-f0-9-]{36})\/(preview|source)\.jpg$/);
       if (request.method === "GET" && assetMatch) {
         await readRecord(options.dataDir, assetMatch[1]);
-        if (assetMatch[2] === "source" && !isAuthorized(request, options.uploadKey)) {
-          throw new HttpError(401, "source_unauthorized", "A valid Studio access password is required to retrieve an original.");
+        if (assetMatch[2] === "source") {
+          try {
+            requireAuthorization(request, options);
+          } catch (error) {
+            if (error instanceof HttpError && error.status === 401) {
+              throw new HttpError(401, "source_unauthorized", "A valid Studio sign-in or access password is required to retrieve an original.");
+            }
+            throw error;
+          }
         }
         await streamAsset(request, response, join(options.dataDir, "media", assetMatch[1], `${assetMatch[2]}.jpg`), "image/jpeg", assetMatch[2] === "preview");
         return;

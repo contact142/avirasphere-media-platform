@@ -14,7 +14,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.avirasphere-dealer-studio.entrypoints=websecure
-      - traefik.http.routers.avirasphere-dealer-studio.rule=Host(`dealer-studio.2-24-84-30.sslip.io`)
+      - traefik.http.routers.avirasphere-dealer-studio.rule=Host(`studio.avirasphere.com`) || Host(`dealer-studio.2-24-84-30.sslip.io`)
       - traefik.http.routers.avirasphere-dealer-studio.tls.certresolver=letsencrypt
       - traefik.http.services.avirasphere-dealer-studio.loadbalancer.server.port=80
 
@@ -29,14 +29,30 @@ services:
     environment:
       PORT: "8080"
       MEDIA_DATA_DIR: /data
-      MEDIA_UPLOAD_KEY: ${MEDIA_UPLOAD_KEY:?MEDIA_UPLOAD_KEY must be set}
-      PUBLIC_ORIGIN: https://dealer-studio.2-24-84-30.sslip.io
+      MEDIA_UPLOAD_KEY: ${MEDIA_UPLOAD_KEY:-}
+      PUBLIC_ORIGIN: https://studio.avirasphere.com
+      STUDIO_OIDC_ISSUER: ${STUDIO_OIDC_ISSUER:-}
+      STUDIO_OIDC_CLIENT_ID: ${STUDIO_OIDC_CLIENT_ID:-}
+      STUDIO_OIDC_CLIENT_SECRET: ${STUDIO_OIDC_CLIENT_SECRET:-}
+      STUDIO_SESSION_SECRET: ${STUDIO_SESSION_SECRET:-}
+      STUDIO_VENDOR_APP_ID: ${STUDIO_VENDOR_APP_ID:-MP-QJ3NBN3WXGTVNTHJCM8DDL8WFQW45XLG}
+      STUDIO_OIDC_AUTH_ACCOUNT_PARAMETER: ${STUDIO_OIDC_AUTH_ACCOUNT_PARAMETER:-account_id}
+      STUDIO_OIDC_ACCESS_CHECK_URL_TEMPLATE: ${STUDIO_OIDC_ACCESS_CHECK_URL_TEMPLATE:-https://developers.vendasta.com/api/v1/user/{userId}/permissions/{accountId}}
+      STUDIO_MARKETPLACE_PRIVATE_KEY_PATH: ${STUDIO_MARKETPLACE_PRIVATE_KEY_PATH:-/run/secrets/vendasta-marketplace-private.pem}
+      STUDIO_MARKETPLACE_TOKEN_URL: ${STUDIO_MARKETPLACE_TOKEN_URL:-https://developers.vendasta.com/api/v1/oauth/token}
+      STUDIO_OIDC_ACCOUNT_CLAIM: ${STUDIO_OIDC_ACCOUNT_CLAIM:-}
+      STUDIO_OIDC_NAME_CLAIM: ${STUDIO_OIDC_NAME_CLAIM:-name}
+      STUDIO_OIDC_EMAIL_CLAIM: ${STUDIO_OIDC_EMAIL_CLAIM:-email}
+      STUDIO_OIDC_SCOPES: ${STUDIO_OIDC_SCOPES:-openid profile}
+      STUDIO_OIDC_REDIRECT_URI: ${STUDIO_OIDC_REDIRECT_URI:-}
+      STUDIO_LEGACY_ACCOUNT_ID: ${STUDIO_LEGACY_ACCOUNT_ID:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
-      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://dealer-studio.2-24-84-30.sslip.io/api/v1/media/google/oauth/callback}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://studio.avirasphere.com/api/v1/media/google/oauth/callback}
     volumes:
       - /opt/avirasphere-media-data:/data
+      - /opt/avirasphere-media-platform/deploy/secrets/vendasta-marketplace-private.pem:/run/secrets/vendasta-marketplace-private.pem:ro
     tmpfs:
       - /tmp
     security_opt:
@@ -44,7 +60,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.avirasphere-media-api.entrypoints=websecure
-      - traefik.http.routers.avirasphere-media-api.rule=Host(`dealer-studio.2-24-84-30.sslip.io`) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/media/`))
+      - traefik.http.routers.avirasphere-media-api.rule=(Host(`studio.avirasphere.com`) || Host(`dealer-studio.2-24-84-30.sslip.io`)) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/api/v1/auth`) || PathPrefix(`/media/`))
       - traefik.http.routers.avirasphere-media-api.priority=100
       - traefik.http.routers.avirasphere-media-api.tls.certresolver=letsencrypt
       - traefik.http.services.avirasphere-media-api.loadbalancer.server.port=8080

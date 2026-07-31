@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
-import { archiveTour, cloneTour, createTour, listTours, MediaApiError, sceneAccept, sceneFileIssue, uploadTourScene, type TourRecord, type TourSceneKind } from "../data/mediaApi";
+import { archiveTour, cloneTour, createTour, listTours, logoutStudioSession, MediaApiError, sceneAccept, sceneFileIssue, uploadTourScene, type StudioSession, type TourRecord, type TourSceneKind } from "../data/mediaApi";
 import { Icon } from "./Icon";
 import { TourShareDialog } from "./TourShareDialog";
+import { MarketingShowcase } from "./MarketingShowcase";
 
 export interface TourDashboardProps {
+  readonly session: StudioSession;
   readonly onEdit: (tourId: string) => void;
   readonly onView: (tourId: string, preview: boolean) => void;
 }
@@ -27,7 +29,12 @@ function queueId(file: File, index: number): string {
   return `${file.name}-${file.size}-${file.lastModified}-${Date.now()}-${index}`;
 }
 
-export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
+function initials(value: string): string {
+  return value.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "A";
+}
+
+export function TourDashboard({ session, onEdit, onView }: TourDashboardProps) {
+  const usesSso = session.mode === "oidc" && session.authenticated;
   const [tours, setTours] = useState<readonly TourRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [query, setQuery] = useState("");
@@ -93,7 +100,7 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
 
   const buildTour = async () => {
     const pending = uploads.filter((upload) => upload.status !== "uploaded");
-    if (!tourTitle.trim() || wizardKey.length < 24 || pending.length === 0 || createState.busy) return;
+    if (!tourTitle.trim() || (!usesSso && wizardKey.length < 24) || pending.length === 0 || createState.busy) return;
     const alreadyUploaded = uploads.length - pending.length;
     setCreateState({ busy: true, completed: alreadyUploaded, total: uploads.length, error: "" });
     try {
@@ -102,8 +109,10 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
         created = await createTour(tourTitle, stockNumber, wizardKey);
         setCreatedDraft(created);
         setTours((current) => [created!, ...current]);
-        window.sessionStorage.setItem(accessStorageKey, wizardKey);
-        setAccessKey(wizardKey);
+        if (!usesSso) {
+          window.sessionStorage.setItem(accessStorageKey, wizardKey);
+          setAccessKey(wizardKey);
+        }
       }
       const failures: string[] = [];
       let completed = alreadyUploaded;
@@ -159,6 +168,10 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
   };
 
   const requestProtected = (action: ProtectedAction) => {
+    if (usesSso) {
+      void executeProtected(action, "");
+      return;
+    }
     const key = window.sessionStorage.getItem(accessStorageKey) ?? "";
     if (key.length >= 24) void executeProtected(action, key);
     else {
@@ -176,23 +189,35 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
     if (action) void executeProtected(action, accessKey);
   };
 
+  const signOut = async () => {
+    try {
+      await logoutStudioSession();
+    } finally {
+      window.location.reload();
+    }
+  };
+
   return (
     <main className="tour-dashboard">
       <header className="dashboard-nav">
         <a className="studio-brand" href="/" aria-label="Avirasphere Studio home"><span className="studio-brand__symbol"><span /></span><span><strong>AVIRASPHERE</strong><small>360 Studio</small></span></a>
         <nav aria-label="Studio navigation"><a href="/" aria-current="page">My Tours</a></nav>
         <div className="dashboard-nav__actions">
-          <button type="button" className="access-button" onClick={() => setAccessOpen(true)}><Icon name="lock" /> Studio access</button>
+          {usesSso
+            ? <button type="button" className="access-button" onClick={() => void signOut()} title={`Business Center account ${session.principal?.accountId ?? ""}`}><Icon name="lock" /> {session.principal?.name || "Business Center"} · Sign out</button>
+            : <button type="button" className="access-button" onClick={() => setAccessOpen(true)}><Icon name="lock" /> Studio access</button>}
           <button type="button" className="primary-action" onClick={openWizard}><Icon name="plus" /> New Tour</button>
-          <span className="avatar" aria-label="Avirasphere account">A</span>
+          <span className="avatar" aria-label={usesSso ? session.principal?.name || "Business Center account" : "Avirasphere account"}>{usesSso ? initials(session.principal?.name || "") : "A"}</span>
         </div>
       </header>
 
       <section className="dashboard-content">
         <div className="dashboard-heading">
-          <div><p>360° experiences</p><h1>My Tours</h1><span>Create, edit, publish, and embed your vehicle panoramas.</span></div>
+          <div><p>{usesSso ? `Business Center project · ${session.principal?.accountId}` : "360° experiences"}</p><h1>My Tours</h1><span>Create, edit, publish, and embed your vehicle panoramas.</span></div>
           <button type="button" className="primary-action primary-action--large" onClick={openWizard}><Icon name="plus" /> New Tour</button>
         </div>
+
+        <MarketingShowcase />
 
         <div className="tour-search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search tours" aria-label="Search tours" />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><Icon name="close" /></button>}</div>
         {pageError && <p className="dashboard-alert" role="alert">{pageError}</p>}
@@ -236,8 +261,8 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
               <div className="new-tour-dialog__body">
                 <label>Tour name<input autoFocus value={tourTitle} maxLength={120} placeholder="2026 Escalade interior" onChange={(event) => setTourTitle(event.currentTarget.value)} /></label>
                 <label>Stock number or VIN <small>Optional</small><input value={stockNumber} maxLength={50} placeholder="Stock or VIN" onChange={(event) => setStockNumber(event.currentTarget.value)} /></label>
-                <label>Studio access password<input type="password" value={wizardKey} autoComplete="current-password" placeholder="Required to upload" onChange={(event) => setWizardKey(event.currentTarget.value)} /></label>
-                <p className="form-help"><Icon name="lock" /> Your access password is kept only for this browser session.</p>
+                {!usesSso && <label>Studio access password<input type="password" value={wizardKey} autoComplete="current-password" placeholder="Required to upload" onChange={(event) => setWizardKey(event.currentTarget.value)} /></label>}
+                <p className="form-help"><Icon name="lock" /> {usesSso ? "This tour belongs only to the current Business Center client account." : "Your access password is kept only for this browser session."}</p>
               </div>
             ) : (
               <div className="new-tour-dialog__body">
@@ -275,14 +300,14 @@ export function TourDashboard({ onEdit, onView }: TourDashboardProps) {
               {wizardStep === 2 ? <button type="button" className="secondary-action" disabled={createState.busy || Boolean(createdDraft)} onClick={() => setWizardStep(1)}>Back</button> : <span />}
               <div className="new-tour-dialog__actions">
                 {wizardStep === 2 && createdDraft && <button type="button" className="secondary-action" disabled={createState.busy} onClick={openCreatedDraft}>Open saved draft</button>}
-                <button type="button" className="primary-action" disabled={createState.busy || !tourTitle.trim() || wizardKey.length < 24 || (wizardStep === 2 && !uploads.some((upload) => upload.status !== "uploaded"))} onClick={() => wizardStep === 1 ? setWizardStep(2) : void buildTour()}>{wizardStep === 1 ? <>Next <Icon name="chevronRight" /></> : createState.busy ? "Uploading…" : createdDraft && uploads.some((upload) => upload.status === "failed") ? <>Retry failed uploads <Icon name="refresh" /></> : <>Create Tour <Icon name="arrow" /></>}</button>
+                <button type="button" className="primary-action" disabled={createState.busy || !tourTitle.trim() || (!usesSso && wizardKey.length < 24) || (wizardStep === 2 && !uploads.some((upload) => upload.status !== "uploaded"))} onClick={() => wizardStep === 1 ? setWizardStep(2) : void buildTour()}>{wizardStep === 1 ? <>Next <Icon name="chevronRight" /></> : createState.busy ? "Uploading…" : createdDraft && uploads.some((upload) => upload.status === "failed") ? <>Retry failed uploads <Icon name="refresh" /></> : <>Create Tour <Icon name="arrow" /></>}</button>
               </div>
             </footer>
           </section>
         </div>
       )}
 
-      {accessOpen && (
+      {accessOpen && !usesSso && (
         <div className="dialog-scrim" role="presentation"><section className="access-dialog" role="dialog" aria-modal="true" aria-labelledby="access-title"><button type="button" className="round-button" aria-label="Close Studio access" onClick={() => { setAccessOpen(false); setPendingAction(null); }}><Icon name="close" /></button><span><Icon name="lock" /></span><h2 id="access-title">Studio access</h2><p>Enter the VPS upload password to create, clone, edit, publish, or archive tours.</p><label>Password<input autoFocus type="password" value={accessKey} onChange={(event) => setAccessKey(event.currentTarget.value)} /></label><button type="button" className="primary-action" disabled={accessKey.length < 24} onClick={saveAccess}>Continue</button></section></div>
       )}
 

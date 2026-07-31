@@ -15,6 +15,7 @@ FROM nginx:1.27-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/security-headers.conf /etc/nginx/security-headers.conf
 COPY deploy/embed-headers.conf /etc/nginx/embed-headers.conf
+COPY deploy/business-center-headers.conf /etc/nginx/business-center-headers.conf
 COPY --from=build /app/apps/studio/dist /usr/share/nginx/html
 
 EXPOSE 80

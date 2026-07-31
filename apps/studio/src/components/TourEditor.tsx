@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent } from "react";
-import { getTour, MediaApiError, publishTour, sceneAccept, sceneFileIssue, updateTour, uploadTourScene, type TourHotspot, type TourRecord, type TourScene, type TourSceneKind, type TourUpdate, type TourView } from "../data/mediaApi";
+import { getTour, MediaApiError, publishTour, sceneAccept, sceneFileIssue, updateTour, uploadTourScene, type StudioSession, type TourHotspot, type TourRecord, type TourScene, type TourSceneKind, type TourUpdate, type TourView } from "../data/mediaApi";
 import { GoogleStreetViewDialog } from "./GoogleStreetViewDialog";
 import { Icon } from "./Icon";
 import { SceneMediaViewer } from "./SceneMediaViewer";
 import { TourShareDialog } from "./TourShareDialog";
 
 export interface TourEditorProps {
+  readonly session: StudioSession;
   readonly tourId: string;
   readonly onBack: () => void;
   readonly onPreview: (tourId: string) => void;
@@ -56,7 +57,8 @@ function filenamePart(value: string): string {
   return value.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "tour";
 }
 
-export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
+export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorProps) {
+  const usesSso = session.mode === "oidc" && session.authenticated;
   const [tour, setTour] = useState<TourRecord | null>(null);
   const [failed, setFailed] = useState(false);
   const [selectedSceneId, setSelectedSceneId] = useState("");
@@ -64,7 +66,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [notice, setNotice] = useState("");
   const [uploadKey, setUploadKey] = useState(() => window.sessionStorage.getItem(accessStorageKey) ?? "");
-  const [accessOpen, setAccessOpen] = useState(() => (window.sessionStorage.getItem(accessStorageKey) ?? "").length < 24);
+  const [accessOpen, setAccessOpen] = useState(() => !usesSso && (window.sessionStorage.getItem(accessStorageKey) ?? "").length < 24);
   const [uploadProgress, setUploadProgress] = useState<{ readonly current: number; readonly total: number } | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareUnbranded, setShareUnbranded] = useState(false);
@@ -127,7 +129,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
   }, [selectedScene?.id]);
 
   const persist = (next: TourRecord, message: string): Promise<TourRecord | null> => {
-    if (uploadKey.length < 24) {
+    if (!usesSso && uploadKey.length < 24) {
       setAccessOpen(true);
       return Promise.resolve(null);
     }
@@ -204,7 +206,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
     const incoming = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
     if (incoming.length === 0 || !tour) return;
-    if (uploadKey.length < 24) {
+    if (!usesSso && uploadKey.length < 24) {
       setAccessOpen(true);
       return;
     }
@@ -397,7 +399,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
   const preview = async () => {
     if (!tour || uploadProgress) return;
     try {
-      if (uploadKey.length >= 24) await flushPendingChanges();
+      if (usesSso || uploadKey.length >= 24) await flushPendingChanges();
       onPreview(tour.id);
     } catch (error) {
       setSaveState("failed");
@@ -407,7 +409,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
 
   const publish = async (initialUnbranded = false) => {
     if (!tour) return;
-    if (uploadKey.length < 24) {
+    if (!usesSso && uploadKey.length < 24) {
       setAccessOpen(true);
       return;
     }
@@ -504,7 +506,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
               <button type="button" role="menuitem" onClick={downloadTourBackup}><Icon name="download" /><span><strong>Download tour backup</strong><small>Save tour structure as JSON</small></span></button>
             </div>}
           </div>
-          <span className="editor-avatar" title="Avirasphere Studio">AS</span>
+          <span className="editor-avatar" title={usesSso ? `${session.principal?.name} · ${session.principal?.accountId}` : "Avirasphere Studio"}>{usesSso ? (session.principal?.name || "AS").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() : "AS"}</span>
         </div>
       </header>
 
@@ -586,7 +588,7 @@ export function TourEditor({ tourId, onBack, onPreview }: TourEditorProps) {
         </div>
       </section></div>}
 
-      {accessOpen && <div className="dialog-scrim" role="presentation"><section className="access-dialog" role="dialog" aria-modal="true" aria-labelledby="editor-access-title"><button type="button" className="round-button" aria-label="Back to tours" onClick={onBack}><Icon name="close" /></button><span><Icon name="lock" /></span><h2 id="editor-access-title">Unlock Tour Studio</h2><p>Enter the VPS Studio password to upload and save tour changes.</p><label>Password<input autoFocus type="password" value={uploadKey} onChange={(event) => setUploadKey(event.currentTarget.value)} /></label><button type="button" className="primary-action" disabled={uploadKey.length < 24} onClick={saveAccess}>Open Studio</button></section></div>}
+      {accessOpen && !usesSso && <div className="dialog-scrim" role="presentation"><section className="access-dialog" role="dialog" aria-modal="true" aria-labelledby="editor-access-title"><button type="button" className="round-button" aria-label="Back to tours" onClick={onBack}><Icon name="close" /></button><span><Icon name="lock" /></span><h2 id="editor-access-title">Unlock Tour Studio</h2><p>Enter the VPS Studio password to upload and save tour changes.</p><label>Password<input autoFocus type="password" value={uploadKey} onChange={(event) => setUploadKey(event.currentTarget.value)} /></label><button type="button" className="primary-action" disabled={uploadKey.length < 24} onClick={saveAccess}>Open Studio</button></section></div>}
 
       {settingsOpen && <div className="dialog-scrim" role="presentation"><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><div><span><Icon name="settings" /></span><div><small>Tour design</small><h2 id="settings-title">Viewer settings</h2></div></div><button type="button" className="round-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><Icon name="close" /></button></header><div><label>Accent color<span className="color-field"><input type="color" value={settingsDraft.accent} onChange={(event) => setSettingsDraft((current) => ({ ...current, accent: event.currentTarget.value }))} /><code>{settingsDraft.accent}</code></span></label><label className="switch-row"><span><strong>Auto rotate</strong><small>Gently move the published view when idle</small></span><input type="checkbox" checked={settingsDraft.autoRotate} onChange={(event) => setSettingsDraft((current) => ({ ...current, autoRotate: event.currentTarget.checked }))} /></label><label className="switch-row"><span><strong>Scene ribbon</strong><small>Let viewers jump directly between scenes</small></span><input type="checkbox" checked={settingsDraft.sceneRibbon} onChange={(event) => setSettingsDraft((current) => ({ ...current, sceneRibbon: event.currentTarget.checked }))} /></label></div><footer><button type="button" className="secondary-action" onClick={() => setSettingsOpen(false)}>Cancel</button><button type="button" className="primary-action" onClick={applySettings}>Save settings</button></footer></section></div>}
 
