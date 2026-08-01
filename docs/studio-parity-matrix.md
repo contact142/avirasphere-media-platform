@@ -1,6 +1,6 @@
-# CloudPano workflow parity map
+# Avirasphere Studio capability matrix
 
-Last verified against the visible CloudPano dashboard and editor controls on 2026-08-01.
+Last verified against the visible reference-product dashboard and editor controls on 2026-08-01.
 
 This document tracks useful behavior, not source-code or brand cloning. Avirasphere 360 Studio uses original code, copy, assets, storage, and API contracts.
 
@@ -32,7 +32,7 @@ This document tracks useful behavior, not source-code or brand cloning. Avirasph
 
 ## Editor controls
 
-The left rail matches the primary control set observed in CloudPano:
+The left rail covers the primary control set observed during the product audit:
 
 1. Edit Tour
 2. Apps
@@ -76,7 +76,7 @@ The left rail matches the primary control set observed in CloudPano:
 
 ## External product modules
 
-The following CloudPano-shaped controls are useful navigation/integration seams but are not represented as completed third-party services:
+The following controls are useful navigation and integration seams but are not represented as completed third-party services:
 
 - marketplace catalog, entitlement, and installation state;
 - subscription billing, seats, and referral accounting;

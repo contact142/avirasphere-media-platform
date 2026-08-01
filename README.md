@@ -1,53 +1,78 @@
-# Avirasphere 360 Studio
+<p align="center">
+  <img src="apps/studio/public/marketing/avirasphere-360-studio-banner.png" alt="Avirasphere 360 Studio" width="100%">
+</p>
 
-![Avirasphere 360 Studio banner](apps/studio/public/marketing/avirasphere-360-studio-banner.png)
+<h1 align="center">Avirasphere 360 Studio</h1>
 
-A self-hosted, white-label platform for creating, editing, publishing, measuring, and sharing immersive tours. The product follows the efficient workflow users expect from CloudPano while using original Avirasphere code, copy, and visual assets.
+<p align="center">
+  Create, publish, share, and measure immersive tours from one client-owned platform.
+</p>
 
-Production: [studio.avirasphere.com](https://studio.avirasphere.com/)
+<p align="center">
+  <a href="https://avirasphere.com"><strong>Website</strong></a>
+  ·
+  <a href="docs/client-handoff.md"><strong>Client handoff</strong></a>
+  ·
+  <a href="apps/media-api/openapi.json"><strong>API contract</strong></a>
+  ·
+  <a href="docs/architecture.md"><strong>Architecture</strong></a>
+</p>
 
-| Product overview | Launch creative |
+<p align="center">
+  <a href="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml">
+    <img src="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml/badge.svg?branch=main" alt="Quality checks">
+  </a>
+</p>
+
+Avirasphere 360 Studio is a self-hosted, white-label platform for immersive-tour production. It combines a polished React workspace, an account-scoped media service, durable client-owned storage, secure publishing, analytics, lead capture, and optional command-center and Google integrations.
+
+> [!NOTE]
+> The Avirasphere Studio host currently redirects browser traffic to [avirasphere.com](https://avirasphere.com). The application source remains ready for client-owned deployments, and the redirect does not intercept health, authentication, media API, or stored-media routes.
+
+## One workflow, from upload to insight
+
+| Create | Shape | Publish and grow |
+| --- | --- | --- |
+| Panorama tours, photo slideshows, vehicle spins, and product spins | Scene ordering, fast rename, initial view, north point, hotspots, infospots, and automatic linkbacks | Immutable revisions, branded and MLS-safe links, embeds, analytics, leads, collections, archive, and restore |
+
+<table>
+  <tr>
+    <td width="50%"><img src="apps/studio/public/marketing/avirasphere-360-studio-hero.png" alt="Avirasphere 360 Studio product overview"></td>
+    <td width="50%"><img src="apps/studio/public/marketing/avirasphere-360-studio-social-square.png" alt="Avirasphere 360 Studio campaign creative"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Tour production workspace</sub></td>
+    <td align="center"><sub>Client-ready campaign creative</sub></td>
+  </tr>
+</table>
+
+## Production-backed capabilities
+
+| Capability | Availability |
 | --- | --- |
-| ![Avirasphere 360 Studio product overview](apps/studio/public/marketing/avirasphere-360-studio-hero.png) | ![Avirasphere 360 Studio campaign creative](apps/studio/public/marketing/avirasphere-360-studio-social-square.png) |
+| Account-scoped dashboard, search, filters, sorting, and grid/list views | Included |
+| Multi-scene upload, validation, ordering, retry, and partial-draft recovery | Included |
+| Panorama tours, photo slideshows, vehicle spins, and product spins | Included |
+| Initial view, north point, scene links, automatic linkbacks, and infospots | Included |
+| Private preview and immutable published revisions | Included |
+| Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Included |
+| Public-view analytics and account reporting | Included |
+| Viewer lead capture, private inbox, and optional command-center delivery | Included |
+| Account-scoped collections, archive, and restore | Included |
+| Google Places and Street View publishing | Credentials required |
+| OIDC, tenant isolation, and contextual command-center launch | Identity configuration required |
+| Brand, product name, logo, domain, banner, and sales sheet | White-label configuration included |
 
-## What is production-backed
+Commerce, community, generated-media, floor-plan, referral, and other hosted-service controls are documented integration boundaries. The interface identifies their readiness instead of presenting an unconnected service as live. See the [capability matrix](docs/studio-parity-matrix.md) and [surface audit](docs/studio-surface-audit.md) for the complete, evidence-based status.
 
-| Capability | Status |
-| --- | --- |
-| Account-scoped dashboard, search, filters, sorting, grid/list views | Live |
-| Virtual tours, photo slideshows, vehicle spins, and product spins | Live |
-| Multi-scene upload, validation, ordering, and fast rename | Live |
-| Initial view, north point, scene links, automatic linkbacks, and infospots | Live |
-| Draft preview and immutable published revisions | Live |
-| Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Live |
-| Public viewer analytics and per-tour reporting | Live |
-| Viewer lead capture, private lead inbox, and optional command-center webhook | Live |
-| Account-scoped collections | Live |
-| Recycle Bin archive and restore | Live |
-| Google Places, OAuth, resumable Street View upload, pose, and tour connections | Live when Google credentials are configured |
-| Business Center OIDC, tenant isolation, and contextual account launch | Live when the command-center app is configured |
-| Brand name, product name, logo, domain, banner, and sales sheet | Build-time white-label configuration |
+## Quick start
 
-Marketplace billing, community/forum data, AI generation, floor-plan processing, and referral programs are integration surfaces, not bundled third-party services. Their controls disclose readiness instead of pretending an external service is connected.
-
-## Main workflows
-
-- Create a virtual tour, guided video experience, photo slideshow, vehicle spin, or product spin.
-- Upload true 2:1 JPEG panoramas, supporting JPEG/PNG images, or bounded MP4/MOV walkarounds.
-- Arrange and rename scenes, set the opening view and north, and connect scenes with spherical hotspots.
-- Configure the viewer, Lead Gen, account team, and publishing from the CloudPano-shaped editor rail.
-- Preview privately, publish an immutable revision, and share branded, unbranded, or embedded links.
-- Measure public viewer sessions, collect customer requests, organize projects in collections, and restore archived tours.
-- Optionally publish eligible panoramas to Google Street View.
-
-## Local development
-
-Requirements: Node.js 22+, npm, and FFmpeg/FFprobe for real video-to-spin processing.
+Requirements: Node.js 22+, npm, and FFmpeg/FFprobe for video-to-spin processing.
 
 ```bash
 npm ci
 cp .env.example .env
-npm run typecheck
+npm run check
 ```
 
 Start the media service in terminal one:
@@ -66,30 +91,42 @@ Start Studio in terminal two:
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173/`. The Vite development proxy sends media and authentication requests to port `5175`.
+Open `http://127.0.0.1:5173/`. The development proxy sends media and authentication requests to port `5175`.
 
-Run the full repository gate before publishing:
+## Deploy a client-owned product
+
+The repository is designed to be forked or imported without changing product source code.
+
+1. Import it into the client’s GitHub organization.
+2. Copy `.env.example` into the deployment environment and replace the domain, identity, branding, storage paths, and secrets.
+3. Add client-owned branding below `apps/studio/public/` or configure hosted assets.
+4. Register the client’s OIDC application with the exact HTTPS callback URL for the new domain.
+5. Provision durable `MEDIA_DATA_PATH` storage and back up the complete directory as one unit.
+6. Configure Google and lead-delivery credentials only when those integrations are required.
+7. Build and start the base stack:
 
 ```bash
-npm run check
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 ```
 
-## Import as a client-owned product
+8. Verify health, account isolation, upload, editing, publishing, sharing, leads, archive/restore, and backup recovery before launch.
 
-The repository is designed to be forked or imported without editing product source code.
+The full ownership and acceptance procedure is in [Client import and handoff](docs/client-handoff.md). Command-center registration details are in [Business Center SSO](docs/business-center-sso.md).
 
-1. Import the repository into the client’s GitHub organization.
-2. Copy `.env.example` to the deployment environment and replace the domain, branding, storage paths, and secrets.
-3. Put the client logo and marketing files in `apps/studio/public/` or point the branding variables at hosted assets.
-4. Register the client’s command-center/OIDC application and use the exact callback URL from the new public domain.
-5. Create a durable host directory for `MEDIA_DATA_PATH`; back up the entire directory.
-6. Configure Google and the lead webhook only when those integrations are required.
-7. Build and start the stack with `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build`.
-8. Verify health, SSO account isolation, upload, publish, viewer, lead, archive/restore, and backup restoration before launch.
+### Avirasphere website redirect
 
-The full ownership and launch procedure is in [Client import and handoff](docs/client-handoff.md). Business Center registration details are in [Business Center SSO](docs/business-center-sso.md).
+The production Avirasphere Studio hostname uses the supplied Compose overlay to redirect its browser UI to the company website:
 
-### White-label variables
+```bash
+docker compose --env-file .env \
+  -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.redirect.yml \
+  up -d --no-deps studio
+```
+
+The overlay mounts [nginx.redirect.conf](deploy/nginx.redirect.conf). It retains `/healthz`; Traefik’s higher-priority backend router continues to own `/api/v1/auth`, `/api/v1/media`, and `/media/`. Client deployments that should serve Studio simply omit the redirect overlay.
+
+## White-label configuration
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
@@ -103,43 +140,26 @@ The full ownership and launch procedure is in [Client import and handoff](docs/c
 | `STUDIO_PUBLIC_ORIGIN` | Canonical share and callback origin | `https://studio.avirasphere.com` |
 | `MEDIA_DATA_PATH` | Durable host storage | `/opt/avirasphere-media-data` |
 
-Vite values are compiled into the Studio image. Rebuild the `studio` service after changing them. Secrets are server-only and must never use a `VITE_` prefix.
+Vite values are compiled into the Studio image, so changing them requires a `studio` rebuild. Secrets are server-only and must never use a `VITE_` prefix.
 
-## Command-center delivery
-
-Set `LEAD_WEBHOOK_URL` to an HTTPS endpoint and optionally set `LEAD_WEBHOOK_SECRET`. Every public lead is stored first, then delivered as a `tour.lead.created` event. A command-center outage does not discard the lead; the inbox records `delivery_failed` for follow-up.
-
-Business Center OIDC scopes every tour, collection, lead inbox, analytics report, and Google credential to the verified account. Access-key mode remains available for local development and emergency administration.
-
-## Storage and recovery
-
-The media service stores account-owned data beneath `MEDIA_DATA_PATH`:
-
-- preserved source media and immutable derivatives;
-- mutable tour draft manifests;
-- immutable published revisions;
-- Recycle Bin metadata;
-- collections, analytics, and captured leads;
-- encrypted Google refresh credentials.
-
-Back up the complete directory as one unit. Do not back up only the image files—the JSON manifests and revision pointers are required for a consistent restore.
-
-## Repository map
+## Architecture and ownership
 
 - `apps/studio` — dashboard, creation flow, editor, public viewer, Lead Gen, reports, and sharing.
-- `apps/media-api` — account-scoped persistence, media processing, publishing, analytics, leads, collections, SSO boundary, and Google integration.
-- `apps/media-api/openapi.json` — current machine-readable API contract.
-- `packages/spin-viewer` — reusable pointer, touch, keyboard, button, and scrubber-driven image-sequence viewer.
-- `deploy` — hardened Nginx image, media API image, Traefik routing, security headers, and persistent volume wiring.
+- `apps/media-api` — account-scoped persistence, processing, publishing, analytics, leads, collections, SSO, and Google integration.
+- `apps/media-api/openapi.json` — machine-readable API contract.
+- `packages/spin-viewer` — pointer, touch, button, keyboard, and scrubber-driven image-sequence viewer.
+- `deploy` — hardened Nginx and media API images, Traefik routing, security headers, storage wiring, and the optional website redirect.
 - `docs/INDEX.md` — route and documentation sitemap.
-- `docs/cloudpano-parity-spec.md` — honest parity and integration matrix.
+- `docs/client-handoff.md` — ownership transfer, configuration, launch, backup, and recovery runbook.
+- `docs/studio-parity-matrix.md` — capability and integration matrix.
+- `docs/studio-surface-audit.md` — feature-coverage and gap ledger.
 
-The earlier synthetic inventory research packages remain isolated from the shipped Studio entry point. They are retained for tests and provenance work but are not part of the client-facing 360 Studio browser bundle.
+The media service stores preserved sources, derivatives, draft manifests, immutable published revisions, collections, analytics, leads, archive metadata, and encrypted integration state beneath `MEDIA_DATA_PATH`. Back up the entire directory; image files alone are not a recoverable product state.
 
-## Clean-room boundary
+The earlier synthetic inventory research packages remain isolated from the shipped Studio entry point. They are retained for tests and provenance work but are excluded from the client-facing browser bundle.
 
-This is an original implementation informed by observed product behavior. No CloudPano source code, private API, authenticated customer data, proprietary media, or branded visual asset is included. “Parity” in this repository means matching useful workflows and controls, not redistributing another company’s product.
+## Original implementation and licensing
 
-## License and ownership
+This is an original implementation based on common immersive-media workflows. The repository contains no third-party source code, private API material, authenticated customer data, proprietary media, or third-party branded visual assets.
 
-Add the client’s chosen license and ownership notice before transferring the fork. Confirm rights to every logo, banner, font, panorama, video, floor plan, and sales document placed in the client repository or storage volume.
+Before transferring a fork, add the client’s chosen license and ownership notice and confirm rights to every logo, banner, font, panorama, video, floor plan, and sales document included in the repository or storage volume.

@@ -1,8 +1,8 @@
-# CloudPano Studio behavior map
+# 360 Studio behavior map
 
 Last updated: 2026-08-01.
 
-This document maps the public CloudPano Studio workflow into Avirasphere's original implementation. It is a clean-room behavior map: screen hierarchy, actions, state transitions, and output contracts are reproduced from public product/help evidence, while vendor source, assets, branding, copy, and pixel-identical layout are excluded.
+This document maps established immersive-tour workflows into Avirasphere's original implementation. It is a clean-room behavior map: screen hierarchy, actions, state transitions, and output contracts are described as generic requirements, while third-party source, assets, branding, copy, private APIs, customer data, and pixel-identical layout are excluded.
 
 ## Core product loop
 
@@ -22,23 +22,12 @@ My Tours dashboard
   → Optionally publish eligible panoramas to Google Street View
 ```
 
-Public evidence:
+Audit basis:
 
-- [Dashboard access and tour management](https://help.cloudpano.com/en/articles/5757684-dashboard-access-and-manage-tours)
-- [Upload images](https://help.cloudpano.com/en/articles/5757648-upload-images)
-- [Initial views and north points](https://help.cloudpano.com/en/articles/5757641-setup-navigation-using-initial-views-and-north-points)
-- [Scene ordering](https://help.cloudpano.com/en/articles/5757638-how-can-i-change-the-order-of-scenes-in-my-tour)
-- [Scene-link hotspots](https://help.cloudpano.com/en/articles/5757649-add-a-hotspot-to-link-scenes)
-- [Infospots and hotspots](https://help.cloudpano.com/en/articles/6061940-how-to-add-infospots-and-hotspots)
-- [Automatic linkback](https://help.cloudpano.com/en/articles/5757634-working-with-automatic-linkback)
-- [Tour viewer overview](https://help.cloudpano.com/en/articles/5757674-tour-viewer-overview)
-- [Finding a share link](https://help.cloudpano.com/en/articles/5757667-how-to-find-the-share-link-for-your-tour)
-- [Fast Rename tool](https://blog.cloudpano.com/new-feature-the-fast-rename-tool-on-cloudpano/)
-- [2D and 360 screenshot capture](https://blog.cloudpano.com/feature-update-how-to-take-360-and-2d-screen-shots-for-editing-on-your-virtual-tours/)
-- [MLS-compliant publishing](https://help.cloudpano.com/en/articles/5757663-how-do-i-share-the-link-to-my-mls)
-- [Interactive 360 virtual vehicle spins](https://help.cloudpano.com/en/articles/6061922-introduction-to-cloudpano-interactive-360-virtual-vehicle-spins)
-- [360 video upload](https://help.cloudpano.com/en/articles/6753502-how-do-i-upload-360-video-to-cloudpano)
-- [Current Google Street View publication process](https://help.cloudpano.com/en/articles/7939763-understanding-the-google-street-view-gsv-publishing-process-with-cloudpano)
+- visible signed-in navigation and controls available to the audit account;
+- visible create, edit, preview, publish, share, analytics, and account workflows;
+- public product guidance for upload, scene navigation, hotspots, viewer behavior, sharing, vehicle spins, video, screenshots, MLS-safe output, and Google publication;
+- original Avirasphere contracts and tests for every capability marked live.
 
 ## Screen map
 
