@@ -863,7 +863,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet); outline
 .studio-sidebar__footer { gap: .05rem; margin-top: .35rem; padding-top: .45rem; }
 .studio-sidebar__footer button { min-height: 34px; }
 
-.studio-topbar { grid-template-columns: minmax(120px, .45fr) auto minmax(260px, 1fr) auto; gap: .65rem; }
+.studio-topbar { grid-template-columns: minmax(90px, .38fr) auto minmax(180px, 1fr) auto; gap: .45rem; padding-inline: clamp(.7rem, 1.5vw, 1.35rem); }
 .studio-topbar__feature { min-height: 38px; display: inline-flex; align-items: center; gap: .3rem; padding: .45rem .8rem; border: 0; border-radius: 7px; color: #fff; background: linear-gradient(135deg, #5ec8c8, #42aebc); box-shadow: 0 5px 14px rgba(36, 157, 167, .22); font-size: .68rem; font-weight: 780; }
 .topbar-start { min-height: 38px; display: inline-flex; align-items: center; gap: .42rem; padding: .4rem .7rem; border: 1px solid #e4e5ea; border-radius: 7px; color: #60636f; background: #fff; font-size: .64rem; font-weight: 720; white-space: nowrap; }
 .topbar-start svg { width: 15px; }
