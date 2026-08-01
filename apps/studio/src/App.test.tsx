@@ -65,9 +65,15 @@ describe("Avirasphere 360 Studio", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [tour()] }));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "My Tours" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Your Tours" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Escalade interior" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Shared with me" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Published to GSV" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Demos" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "WIN CLIENTS" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Recycle Bin" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create New Collection" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View Escalade interior" })).toBeInTheDocument();
     expect(screen.queryByText(/inventory workflow/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/capture queue/i)).not.toBeInTheDocument();
@@ -93,6 +99,29 @@ describe("Avirasphere 360 Studio", () => {
     expect(within(wizard).getByText("New Photo Slideshow")).toBeInTheDocument();
   });
 
+  it("exposes the matching dashboard controls and creates an account-scoped collection", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [] }));
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Your Tours" });
+    expect(screen.getByPlaceholderText("Search tours, tags, addresses, etc.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Teams$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Marketplace/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Forum/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Account & billing" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Marketplace/ }));
+    expect(screen.getByRole("dialog", { name: "Marketplace" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close Marketplace" }));
+
+    await user.click(screen.getByRole("button", { name: "Create New Collection" }));
+    const collection = screen.getByRole("dialog", { name: "Create New Collection" });
+    await user.type(within(collection).getByLabelText("Collection name"), "Featured properties");
+    await user.click(within(collection).getByRole("button", { name: "Create collection" }));
+    expect(screen.getByRole("button", { name: /Featured properties/ })).toBePressed();
+  });
+
   it("uses the CRM session as Studio access and shows the current Business Center project", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -116,7 +145,7 @@ describe("Avirasphere 360 Studio", () => {
 
     expect(await screen.findByText("Secure Business Center workspace")).toBeInTheDocument();
     expect(screen.getByText("dealer-account-42")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Jordan Dealer · Sign out/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open account and billing" })).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "Create" })[0]);
     await user.click(within(screen.getByRole("dialog", { name: "What will you create today?" })).getByRole("button", { name: /Virtual Tour/ }));
     const dialog = screen.getByRole("dialog", { name: "Name your tour" });
@@ -286,6 +315,33 @@ describe("Avirasphere 360 Studio", () => {
     const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
     const update = JSON.parse(String(patchCall?.[1]?.body)) as TourRecord;
     expect(update.scenes.map((candidate) => candidate.title)).toEqual(["Exterior", "Cargo Area"]);
+  });
+
+  it("matches the CloudPano editor rail and keeps every primary control interactive", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json(tour()));
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Edit Tour" })).toBeInTheDocument();
+    for (const name of ["Apps", "Brand Kit", "Lead Gen", "Settings", "Team", "AI Spin Centering"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Add Scenes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Infospot" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Apps" }));
+    expect(screen.getByRole("searchbox", { name: "Search apps" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Floor Plans/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tour Flash/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Tour Flash/ }));
+    expect(screen.getByRole("status")).toHaveTextContent(/not enabled for this account/);
+
+    await user.click(screen.getByRole("button", { name: "AI Spin Centering" }));
+    expect(screen.getByRole("region", { name: "AI Spin Centering panel" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit Tour" }));
+    expect(screen.getByRole("button", { name: "Fast Rename" })).toBeInTheDocument();
   });
 
   it("opens the current unbranded website link from the Publish menu", async () => {

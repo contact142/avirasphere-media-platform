@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent } from "react";
 import { getTour, MediaApiError, publishTour, sceneAccept, sceneFileIssue, updateTour, uploadTourScene, type StudioSession, type TourHotspot, type TourRecord, type TourScene, type TourSceneKind, type TourUpdate, type TourView } from "../data/mediaApi";
 import { GoogleStreetViewDialog } from "./GoogleStreetViewDialog";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { SceneMediaViewer } from "./SceneMediaViewer";
 import { TourShareDialog } from "./TourShareDialog";
 
@@ -14,6 +14,17 @@ export interface TourEditorProps {
 
 const accessStorageKey = "avirasphere-studio-access";
 const vehicleSceneNames = ["Exterior", "Driver Seat", "Dashboard", "Front Cabin", "Rear Cabin", "Cargo Area", "Engine Bay"] as const;
+const editorApps: readonly { readonly id: string; readonly label: string; readonly description: string; readonly icon: IconName }[] = [
+  { id: "floorplans", label: "Floor Plans", description: "Connect scene pins to a schematic or dollhouse.", icon: "grid" },
+  { id: "publish", label: "Publish to", description: "Hosted, MLS, download, and Google outputs.", icon: "release" },
+  { id: "tour-flash", label: "Tour Flash", description: "Create a fast guided presentation from tour media.", icon: "video" },
+  { id: "ai-spin", label: "AI Spin Centering", description: "Choose the centered opening view for spin media.", icon: "car" },
+  { id: "sidebar", label: "Sidebar Builder", description: "Plan navigation for a published experience.", icon: "menu" },
+  { id: "anything", label: "Anything Button", description: "Add a deliberate external call to action.", icon: "plus" },
+  { id: "white-label", label: "White Label", description: "Open branded and MLS-safe share controls.", icon: "link" },
+  { id: "photo-video", label: "PhotoAI Video", description: "Video generation readiness for still media.", icon: "image" },
+  { id: "ai-avatar", label: "AI Avatar", description: "Presenter generation readiness for this account.", icon: "spark" },
+] as const;
 
 interface FailedUpload {
   readonly file: File;
@@ -21,6 +32,16 @@ interface FailedUpload {
   readonly error: string;
   readonly retryable: boolean;
 }
+
+type EditorSection = "edit" | "apps" | "brand" | "leads" | "settings" | "team" | "ai";
+const editorSectionTitles: Record<Exclude<EditorSection, "edit">, string> = {
+  apps: "Apps",
+  brand: "Brand Kit",
+  leads: "Lead Gen",
+  settings: "Settings",
+  team: "Team",
+  ai: "AI Spin Centering",
+};
 
 function newId(prefix: string): string {
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -72,6 +93,9 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
   const [shareUnbranded, setShareUnbranded] = useState(false);
   const [publishMenuOpen, setPublishMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editorSection, setEditorSection] = useState<EditorSection>("edit");
+  const [appQuery, setAppQuery] = useState("");
+  const [appMessage, setAppMessage] = useState("");
   const [addSceneOpen, setAddSceneOpen] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState({ accent: "#6757e7", autoRotate: false, sceneRibbon: true });
@@ -301,10 +325,39 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
     setSettingsOpen(true);
   };
 
+  const selectEditorSection = (section: EditorSection) => {
+    if ((section === "brand" || section === "settings") && tour) setSettingsDraft({ accent: tour.accent, autoRotate: tour.autoRotate, sceneRibbon: tour.sceneRibbon });
+    setEditorSection(section);
+    setAppMessage("");
+  };
+
   const applySettings = () => {
     if (!tour) return;
     setSettingsOpen(false);
     void persist({ ...tour, ...settingsDraft, hasUnpublishedChanges: true }, "Tour settings saved.");
+  };
+
+  const saveBrandKit = () => {
+    if (!tour) return;
+    void persist({ ...tour, ...settingsDraft, hasUnpublishedChanges: true }, "Brand Kit saved.");
+  };
+
+  const openEditorApp = (appId: string, label: string) => {
+    if (appId === "publish") {
+      setPublishMenuOpen(true);
+      setAppMessage("Choose a live output from the Publish menu above.");
+      return;
+    }
+    if (appId === "ai-spin") {
+      setEditorSection("ai");
+      return;
+    }
+    if (appId === "white-label") {
+      setPublishMenuOpen(true);
+      setAppMessage("Website, embed, and MLS-safe links are available from Publish.");
+      return;
+    }
+    setAppMessage(`${label} is mapped in this Studio, but it is not enabled for this account yet.`);
   };
 
   const openSceneSettings = () => {
@@ -494,7 +547,7 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
         </div>
         <div className="editor-title"><input value={draftTitle} maxLength={120} aria-label="Tour title" disabled={Boolean(uploadProgress)} onChange={(event) => setDraftTitle(event.currentTarget.value)} onBlur={() => { const current = latestTourRef.current; if (current && draftTitle.trim() && draftTitle.trim() !== current.title) void persist({ ...current, title: draftTitle.trim(), hasUnpublishedChanges: true }, "Tour title saved."); }} /><p><i data-status={tour.status} /> {tour.status === "published" ? tour.hasUnpublishedChanges ? "Published · unpublished changes" : "Published" : "Draft"} <span>·</span> {saveState === "saving" ? "Saving…" : saveState === "failed" ? "Save failed" : saveState === "saved" ? "Saved" : "Ready"}</p></div>
         <div className="editor-actions">
-          <button type="button" className="preview-action" disabled={tour.scenes.length === 0 || Boolean(uploadProgress)} onClick={() => void preview()}><Icon name="eye" /> Preview</button>
+          <button type="button" className="editor-tour-flash" onClick={() => { setEditorSection("apps"); setAppMessage("Tour Flash is ready to evaluate this tour when the account app is enabled."); }}>New <span>⚡</span></button>
           <div className="publish-split" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPublishMenuOpen(false); }}>
             <button type="button" className="publish-action" disabled={tour.scenes.length === 0 || Boolean(uploadProgress)} onClick={() => void publish()}><Icon name="release" /> Publish</button>
             <button type="button" className="publish-more" aria-label="Publish options" aria-expanded={publishMenuOpen} disabled={tour.scenes.length === 0 || Boolean(uploadProgress)} onClick={() => setPublishMenuOpen((open) => !open)}><Icon name="chevronDown" /></button>
@@ -502,8 +555,9 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
               <button type="button" role="menuitem" onClick={() => { setPublishMenuOpen(false); void publish(); }}><Icon name="release" /><span><strong>Publish hosted tour</strong><small>Save a live revision on this VPS</small></span></button>
               <button type="button" role="menuitem" onClick={() => openPublishedShare(false)}><Icon name="share" /><span><strong>Website & embed links</strong><small>Publish changes, then copy sharing code</small></span></button>
               <button type="button" role="menuitem" onClick={() => openPublishedShare(true)}><Icon name="lock" /><span><strong>MLS / unbranded link</strong><small>Open a clean listing-safe share link</small></span></button>
+              <button type="button" role="menuitem" onClick={() => { setPublishMenuOpen(false); setEditorSection("apps"); setAppMessage("Tour Flash and video export are mapped, but this account does not have a video renderer enabled yet."); }}><Icon name="video" /><span><strong>Video tour</strong><small>Review video export readiness</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setPublishMenuOpen(false); setGoogleOpen(true); }}><span className="publish-google-icon">G</span><span><strong>Google Street View</strong><small>Publish eligible panoramas to Google Maps</small></span></button>
-              <button type="button" role="menuitem" onClick={downloadTourBackup}><Icon name="download" /><span><strong>Download tour backup</strong><small>Save tour structure as JSON</small></span></button>
+              <button type="button" role="menuitem" onClick={downloadTourBackup}><Icon name="download" /><span><strong>Download</strong><small>Save the tour structure as a JSON backup</small></span></button>
             </div>}
           </div>
           <span className="editor-avatar" title={usesSso ? `${session.principal?.name} · ${session.principal?.accountId}` : "Avirasphere Studio"}>{usesSso ? (session.principal?.name || "AS").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() : "AS"}</span>
@@ -512,19 +566,19 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
 
       <aside className="editor-sidebar" aria-label="Tour editor navigation">
         <nav className="editor-toolrail" aria-label="Tour sections">
-          <button type="button" data-active="true"><Icon name="edit" /><span>Edit Tour</span></button>
-          <button type="button" onClick={openSettings}><Icon name="spark" /><span>Brand Kit</span></button>
-          <button type="button" onClick={openSettings}><Icon name="settings" /><span>Settings</span></button>
-          <button type="button" disabled={tour.scenes.length === 0} onClick={() => openPublishedShare(false)}><Icon name="share" /><span>Share</span></button>
-          <button type="button" disabled={tour.scenes.length === 0} onClick={() => setGoogleOpen(true)}><span className="toolrail-google">G</span><span>Google</span></button>
-          <button type="button" className="editor-toolrail__back" onClick={onBack}><Icon name="grid" /><span>My Tours</span></button>
+          <button type="button" data-active={editorSection === "edit" || undefined} onClick={() => selectEditorSection("edit")}><Icon name="edit" /><span>Edit Tour</span></button>
+          <button type="button" data-active={editorSection === "apps" || undefined} onClick={() => selectEditorSection("apps")}><Icon name="plus" /><span>Apps</span></button>
+          <button type="button" data-active={editorSection === "brand" || undefined} onClick={() => selectEditorSection("brand")}><Icon name="spark" /><span>Brand Kit</span></button>
+          <button type="button" data-active={editorSection === "leads" || undefined} onClick={() => selectEditorSection("leads")}><Icon name="info" /><span>Lead Gen</span></button>
+          <button type="button" data-active={editorSection === "settings" || undefined} onClick={() => selectEditorSection("settings")}><Icon name="settings" /><span>Settings</span></button>
+          <button type="button" data-active={editorSection === "team" || undefined} onClick={() => selectEditorSection("team")}><Icon name="share" /><span>Team</span></button>
+          <button type="button" data-active={editorSection === "ai" || undefined} onClick={() => selectEditorSection("ai")}><Icon name="car" /><span>AI Spin Centering</span></button>
         </nav>
 
-        <section className="editor-scene-panel" aria-label="Tour scenes">
-          <header><div><small>Selected scene</small><strong>{selectedScene?.title ?? "No scenes yet"}</strong></div><span>{scenes.length}</span></header>
-          <button type="button" className="tour-properties" disabled={!selectedScene} onClick={openSceneSettings}><Icon name="settings" /><span>Tour Properties</span><Icon name="chevronRight" /></button>
+        {editorSection === "edit" ? <section className="editor-scene-panel" aria-label="Tour scenes">
+          <header><div><small>Editing</small><strong>{selectedScene?.title ?? "No scenes yet"}</strong></div><span>{scenes.length}</span></header>
           <div className="scene-panel-actions">
-            <button type="button" disabled={Boolean(uploadProgress)} onClick={() => setAddSceneOpen(true)}><Icon name="plus" /><span>Add Scene</span></button>
+            <button type="button" disabled={Boolean(uploadProgress)} onClick={() => setAddSceneOpen(true)}><Icon name="plus" /><span>Add Scenes</span></button>
             <button type="button" disabled={scenes.length === 0 || Boolean(uploadProgress)} onClick={openFastRename}><Icon name="edit" /><span>Fast Rename</span></button>
             <button type="button" aria-pressed={sortMode} disabled={scenes.length < 2 || Boolean(uploadProgress)} onClick={() => setSortMode((active) => !active)}><Icon name="refresh" /><span>Sort Scenes</span></button>
           </div>
@@ -535,9 +589,34 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
                 <div><button type="button" aria-label={`Move ${scene.title} up`} disabled={index === 0} onClick={() => moveScene(scene.id, -1)}><Icon name="chevronUp" /></button><button type="button" aria-label={`Move ${scene.title} down`} disabled={index === scenes.length - 1} onClick={() => moveScene(scene.id, 1)}><Icon name="chevronDown" /></button></div>
               </article>
             ))}
-            <button type="button" className="scene-card scene-card--add" disabled={Boolean(uploadProgress)} onClick={() => setAddSceneOpen(true)}><span><Icon name="plus" /></span><strong>Add Scene</strong><small>360 · Spin · 2D</small></button>
+            <button type="button" className="scene-card scene-card--add" disabled={Boolean(uploadProgress)} onClick={() => setAddSceneOpen(true)}><span><Icon name="plus" /></span><strong>Add Scenes</strong><small>360 · Spin · 2D</small></button>
           </div>
-        </section>
+        </section> : <section className="editor-section-panel" aria-label={`${editorSectionTitles[editorSection]} panel`}>
+          <header><div><small>Tour tools</small><h2>{editorSectionTitles[editorSection]}</h2></div><button type="button" aria-label="Return to Edit Tour" onClick={() => selectEditorSection("edit")}><Icon name="close" /></button></header>
+
+          {editorSection === "apps" && <div className="editor-apps-panel">
+            <label><Icon name="search" /><input type="search" value={appQuery} placeholder="Search apps" aria-label="Search apps" onChange={(event) => setAppQuery(event.currentTarget.value)} /></label>
+            <div>{editorApps.filter((app) => app.label.toLowerCase().includes(appQuery.trim().toLowerCase())).map((app) => <button type="button" key={app.id} onClick={() => openEditorApp(app.id, app.label)}><span><Icon name={app.icon} /></span><span><strong>{app.label}</strong><small>{app.description}</small></span><Icon name="chevronRight" /></button>)}</div>
+          </div>}
+
+          {editorSection === "brand" && <div className="editor-control-form">
+            <p>Set the live viewer's core visual controls. Changes save to this tour.</p>
+            <label>Accent color<span className="color-field"><input type="color" value={settingsDraft.accent} onChange={(event) => setSettingsDraft((current) => ({ ...current, accent: event.currentTarget.value }))} /><code>{settingsDraft.accent}</code></span></label>
+            <label className="switch-row"><span><strong>Auto rotate</strong><small>Move the published view when idle</small></span><input type="checkbox" checked={settingsDraft.autoRotate} onChange={(event) => setSettingsDraft((current) => ({ ...current, autoRotate: event.currentTarget.checked }))} /></label>
+            <label className="switch-row"><span><strong>Scene ribbon</strong><small>Show scene-to-scene navigation</small></span><input type="checkbox" checked={settingsDraft.sceneRibbon} onChange={(event) => setSettingsDraft((current) => ({ ...current, sceneRibbon: event.currentTarget.checked }))} /></label>
+            <button type="button" className="editor-panel-primary" onClick={saveBrandKit}><Icon name="check" /> Save Brand Kit</button>
+          </div>}
+
+          {editorSection === "leads" && <div className="editor-control-form editor-control-status"><span><Icon name="info" /></span><h3>Lead capture is not active</h3><p>This account has no connected lead destination, so Studio will not collect customer details without somewhere secure to send them.</p><button type="button" disabled={tour.scenes.length === 0} onClick={() => void preview()}><Icon name="eye" /> Preview customer tour</button></div>}
+
+          {editorSection === "settings" && <div className="editor-control-form editor-control-actions"><p>Use the same tour and navigation controls without leaving the editor.</p><button type="button" onClick={openSettings}><Icon name="settings" /><span><strong>Viewer settings</strong><small>Accent, motion, and scene ribbon</small></span><Icon name="chevronRight" /></button><button type="button" disabled={!selectedScene} onClick={setOpeningView}><Icon name="eye" /><span><strong>Set Initial View</strong><small>Use the current camera position</small></span><Icon name="chevronRight" /></button><button type="button" disabled={!selectedScene || (selectedScene.kind ?? "panorama") !== "panorama"} onClick={setNorth}><Icon name="compass" /><span><strong>Set north point</strong><small>Align the compass to this view</small></span><Icon name="chevronRight" /></button></div>}
+
+          {editorSection === "team" && <div className="editor-control-form editor-team-panel"><p>Tour access follows the current Business Center account.</p><article><span>{usesSso ? (session.principal?.name || "A").slice(0, 1).toUpperCase() : "A"}</span><div><strong>{usesSso ? session.principal?.name || "Business Center" : "Avirasphere Studio"}</strong><small>{usesSso ? "Account member" : "Private access"}</small></div><i>Active</i></article><button type="button" disabled={tour.scenes.length === 0} onClick={() => { if (tour.status === "published" && !tour.hasUnpublishedChanges) { setShareUnbranded(false); setShareOpen(true); } else { setPublishMenuOpen(true); setAppMessage("Publish the latest revision before sharing with the team."); } }}><Icon name="share" /> Share tour</button></div>}
+
+          {editorSection === "ai" && <div className="editor-control-form editor-control-status"><span><Icon name="car" /></span><h3>AI Spin Centering</h3><p>{selectedScene?.kind === "spin" ? "Use the current spin position as the centered opening view." : "Select a vehicle or product spin scene to enable centering."}</p><button type="button" disabled={selectedScene?.kind !== "spin"} onClick={setOpeningView}><Icon name="check" /> Use current view as center</button></div>}
+
+          {appMessage && <p className="editor-panel-message" role="status"><Icon name="info" /> {appMessage}</p>}
+        </section>}
       </aside>
 
       <section ref={editorCanvasRef} className="editor-canvas" aria-label="Tour editor canvas" onClick={() => setCanvasMenu(null)} onContextMenu={(event) => { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); setCanvasMenu({ x: Math.max(8, Math.min(event.clientX - bounds.left, bounds.width - 230)), y: Math.max(8, Math.min(event.clientY - bounds.top, bounds.height - 126)) }); }}>
@@ -546,6 +625,7 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
             <SceneMediaViewer key={selectedScene.id} scene={selectedScene} autoRotate={false} onViewChange={setCurrentView} onHotspotSelect={(hotspot) => setSelectedHotspotId(hotspot.id)} showHint={false} />
             <div className="scene-hud"><span>Scene {scenes.findIndex((scene) => scene.id === selectedScene.id) + 1} of {scenes.length}</span><button type="button" onClick={openSceneSettings}>{selectedScene.title} <Icon name="settings" /></button></div>
             {(selectedScene.kind ?? "panorama") === "panorama" && <button type="button" className="compass-control" title="Set north point" onClick={setNorth}><span style={{ transform: `rotate(${selectedScene.north - currentView.yaw}deg)` }}>N</span><small>Set north</small></button>}
+            {(selectedScene.kind ?? "panorama") === "panorama" && <span className="editor-zoom-level" aria-label={`Zoom level ${Math.round(72 / currentView.fov * 100)} percent`}>{Math.round(72 / currentView.fov * 100)}%</span>}
           </>
         ) : (
           <div className="editor-empty"><span><Icon name="panorama" /></span><h1>Add your first scene</h1><p>Upload a true Insta360 panorama, a vehicle walkaround video, or a 2D image.</p><button type="button" className="publish-action" disabled={Boolean(uploadProgress)} onClick={() => setAddSceneOpen(true)}><Icon name="plus" /> Add Scene</button></div>
@@ -566,7 +646,7 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
         )}
 
         <nav className="editor-floating-tools" aria-label="Tour editing tools">
-          <button type="button" disabled={Boolean(uploadProgress) || !selectedScene} onClick={() => openHotspot("info")}><Icon name="info" /><span>Infospot</span></button>
+          <button type="button" disabled={Boolean(uploadProgress) || !selectedScene} onClick={() => openHotspot("info")}><Icon name="info" /><span>Add Infospot</span></button>
           <button type="button" disabled={Boolean(uploadProgress) || !selectedScene || scenes.length < 2} onClick={() => openHotspot("link")}><Icon name="link" /><span>Link Hotspot</span></button>
           <button type="button" disabled={Boolean(uploadProgress) || !selectedScene} onClick={setOpeningView}><Icon name="eye" /><span>Set Initial View</span></button>
           <button type="button" disabled={tour.scenes.length === 0 || Boolean(uploadProgress)} onClick={() => void preview()}><Icon name="external" /><span>Preview</span></button>

@@ -6,10 +6,10 @@ This document translates the visible CloudPano product workflows into an origina
 
 | Area | Observed behavior | Avirasphere target | Status |
 | --- | --- | --- | --- |
-| Sidebar | Home, teams, marketplace, onboarding, discovery, community, jobs, profile, white-label URLs, account and help | Persistent Studio navigation with a compact responsive rail | Shell implemented; destination screens remain |
-| Top bar | Workspace identity, search, onboarding, notifications, create, account | Workspace-aware header connected to CRM SSO identity | Implemented |
-| Overview | Reach, monthly views, community, billing, and performance cards | Real project, publish, scene, and Google Street View counts; add event analytics later | Data-backed first version implemented |
-| Tour library | Tabs, search, sort, grid/list modes, collections, tour cards, actions | Search, filters, sorting, responsive grid/list, and existing real tour actions | Implemented except collections and recycle-bin persistence |
+| Sidebar | Home, teams, marketplace, onboarding, discovery, community, jobs, profile, white-label URLs, account and help | Persistent Studio navigation with a compact responsive rail | Control-complete; connected panels disclose module readiness |
+| Top bar | Workspace identity, Tour Flash, global search, onboarding, notifications, create, account | Workspace-aware header connected to CRM SSO identity | Control-complete |
+| Overview | Reach, monthly views, community, billing, and creation cards | Published-project totals plus honest analytics readiness and seven creation controls | Control-complete; viewer event ingestion remains |
+| Tour library | Tabs, sort, grid/list modes, collections, tour cards, actions | Matching tab set, sorting controls, local account-scoped collections, and real tour actions | Control-complete; server-synced collections and recycle restore remain |
 | Marketing | Growth, client billing, referrals, and marketplace prompts | Avirasphere marketing showcase and future billing/referral modules | Showcase retained |
 
 ## Creation flow
@@ -35,6 +35,8 @@ Each selection is mapped into the existing upload pipeline. Virtual tours begin 
 
 Already available:
 
+- Matching editor rail: Edit Tour, Apps, Brand Kit, Lead Gen, Settings, Team, and AI Spin Centering
+- Searchable app panel with clear entitlement/readiness feedback
 - Scene manager and upload
 - Fast rename
 - Linked hotspots and automatic linkbacks
@@ -46,7 +48,7 @@ Already available:
 
 Remaining modules:
 
-- App marketplace and install state
+- App entitlement and installation state
 - Reusable brand kits
 - Lead-capture form builder and lead inbox
 - Team roles and per-tour collaboration
@@ -57,7 +59,7 @@ Remaining modules:
 
 ## Distribution and account parity
 
-Remaining destination screens and services:
+The matching dashboard controls now open informative, interactive account panels rather than dead placeholders. Remaining connected services are:
 
 - Analytics reports with event ingestion, date filters, referrers, devices, and per-tour performance
 - Onboarding checklist driven by completed actions

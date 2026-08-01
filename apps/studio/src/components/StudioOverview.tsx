@@ -1,44 +1,69 @@
 import type { TourRecord } from "../data/mediaApi";
 import { experienceOptions, type ExperienceOption } from "./CreateExperienceDialog";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import type { StudioControlId } from "./StudioControlDialog";
 
 interface StudioOverviewProps {
   readonly tours: readonly TourRecord[];
   readonly onCreate: (option?: ExperienceOption) => void;
+  readonly onOpenControl: (control: StudioControlId) => void;
 }
 
-export function StudioOverview({ tours, onCreate }: StudioOverviewProps) {
+interface LaunchControl {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly actionLabel: string;
+  readonly icon: IconName;
+  readonly badge?: string;
+  readonly option?: ExperienceOption;
+  readonly control?: StudioControlId;
+}
+
+const virtualTour = experienceOptions.find((option) => option.id === "virtual-tour")!;
+const productSpin = experienceOptions.find((option) => option.id === "product-spin")!;
+const vehicleSpin = experienceOptions.find((option) => option.id === "vehicle-spin")!;
+
+const launchControls: readonly LaunchControl[] = [
+  { id: "post-360", label: "Post a 360 Photo", description: "Publish and share a single 360° scene.", actionLabel: "Start free →", icon: "panorama", badge: "FREE", option: { ...virtualTour, label: "360 Photo", description: "Publish a focused single-scene 360° experience." } },
+  { id: "virtual-tour", label: "Virtual Tour", description: "Build a connected, multi-scene 360° walkthrough.", actionLabel: "Create tour →", icon: "compass", badge: "POPULAR", option: virtualTour },
+  { id: "ai-skybox", label: "AI Skybox", description: "Generate a 360° environment from a prompt.", actionLabel: "Open studio →", icon: "spark", control: "ai-skybox" },
+  { id: "product-spin", label: "Product Spin", description: "Create a 360° spin of any object.", actionLabel: "Create spin →", icon: "grid", option: productSpin },
+  { id: "vehicle-spin", label: "Vehicle Spin", description: "Create an AI-centered auto spin.", actionLabel: "Create spin →", icon: "car", option: vehicleSpin },
+  { id: "floorplan", label: "Floorplan", description: "Connect a schematic or 3D dollhouse.", actionLabel: "View readiness →", icon: "image", control: "floorplan" },
+  { id: "demo-tour", label: "Play with a Demo Tour", description: "Explore the editor with a private project.", actionLabel: "Get started →", icon: "video", control: "demo" },
+] as const;
+
+export function StudioOverview({ tours, onCreate, onOpenControl }: StudioOverviewProps) {
   const published = tours.filter((tour) => tour.status === "published").length;
-  const scenes = tours.reduce((total, tour) => total + tour.scenes.length, 0);
-  const onGoogle = tours.filter((tour) => Boolean(tour.googlePublication)).length;
-  const metrics = [
-    { label: "Total projects", value: tours.length, detail: "Across your Studio", icon: "grid" as const },
-    { label: "Published", value: published, detail: `${tours.length - published} still in draft`, icon: "release" as const },
-    { label: "Media scenes", value: scenes, detail: "360°, spin, and still", icon: "panorama" as const },
-    { label: "On Google", value: onGoogle, detail: "Street View projects", icon: "compass" as const },
-  ];
 
   return (
     <>
-      <section className="studio-overview" id="overview" aria-labelledby="overview-title">
-        <header>
-          <div><span>Studio overview</span><h1 id="overview-title">Bring every space and product to life.</h1><p>Build, manage, publish, and share immersive experiences from one workspace.</p></div>
-          <button type="button" className="primary-action primary-action--large" onClick={() => onCreate()}><Icon name="plus" /> Create</button>
-        </header>
-        <div className="studio-metrics">
-          {metrics.map((metric) => <article key={metric.label}><span><Icon name={metric.icon} /></span><div><small>{metric.label}</small><strong>{metric.value}</strong><p>{metric.detail}</p></div></article>)}
-        </div>
+      <section className="studio-overview" id="overview" aria-label="Studio overview">
+        <button type="button" className="overview-card overview-card--reach" onClick={() => onOpenControl("reports")}>
+          <small>Total reach</small><strong>{published}</strong><span>{published === 1 ? "live experience" : "live experiences"}</span><i aria-hidden="true"><b /><b /><b /></i>
+        </button>
+        <button type="button" className="overview-card" onClick={() => onOpenControl("reports")}>
+          <small>Views this month</small><strong>—</strong><span>Connect viewer analytics</span>
+        </button>
+        <button type="button" className="overview-card overview-card--explore" onClick={() => onOpenControl("explore")}>
+          <span><Icon name="compass" /></span><strong>Explore Community</strong><small>Public immersive work →</small>
+        </button>
+        <button type="button" className="overview-card overview-card--billing" onClick={() => onOpenControl("billing")}>
+          <small>Client billing</small><strong>Manage recurring revenue</strong><span>Review account readiness →</span>
+        </button>
       </section>
 
       <section className="studio-launchpad" id="create" aria-labelledby="create-title">
-        <header><div><span>Start creating</span><h2 id="create-title">What do you want to make?</h2></div><button type="button" onClick={() => onCreate()}>View all formats <Icon name="arrow" /></button></header>
+        <header><h2 id="create-title">What will you create today?</h2></header>
         <div>
-          {experienceOptions.map((option) => (
-            <button type="button" className="launch-card" data-format={option.id} key={option.id} onClick={() => onCreate(option)}>
-              <span><Icon name={option.icon} /></span>
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
-              <i><Icon name="arrow" /></i>
+          {launchControls.map((item) => (
+            <button type="button" className="launch-card" data-format={item.id} key={item.id} onClick={() => item.option ? onCreate(item.option) : item.control && onOpenControl(item.control)}>
+              {item.badge && <em>{item.badge}</em>}
+              <span><Icon name={item.icon} /></span>
+              <strong>{item.label}</strong>
+              <small>{item.description}</small>
+              <i>{item.actionLabel}</i>
             </button>
           ))}
         </div>

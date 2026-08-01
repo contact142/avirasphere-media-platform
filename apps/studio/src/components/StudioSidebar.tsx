@@ -1,56 +1,77 @@
 import type { StudioSession } from "../data/mediaApi";
 import { Icon, type IconName } from "./Icon";
+import type { StudioControlId } from "./StudioControlDialog";
 
 interface StudioSidebarProps {
   readonly session: StudioSession;
   readonly usesSso: boolean;
-  readonly onCreate: () => void;
+  readonly gettingStartedProgress: number;
+  readonly onOpenControl: (control: StudioControlId) => void;
   readonly onOpenAccess: () => void;
-  readonly onSignOut: () => void;
 }
 
-const workspaceLinks: readonly { readonly href: string; readonly label: string; readonly icon: IconName }[] = [
-  { href: "#overview", label: "Home", icon: "grid" },
-  { href: "#tours", label: "My Tours", icon: "panorama" },
-  { href: "#create", label: "Create", icon: "plus" },
+interface SidebarControl {
+  readonly id: StudioControlId;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly badge?: "new";
+}
+
+const communityControls: readonly SidebarControl[] = [
+  { id: "explore", label: "Explore", icon: "compass", badge: "new" },
+  { id: "forum", label: "Forum", icon: "info", badge: "new" },
+  { id: "jobs", label: "Jobs", icon: "camera", badge: "new" },
+  { id: "profile", label: "My Public Profile", icon: "eye" },
 ] as const;
 
-const discoveryLinks: readonly { readonly label: string; readonly icon: IconName }[] = [
-  { label: "Marketplace", icon: "spark" },
-  { label: "Getting Started", icon: "check" },
-  { label: "Explore", icon: "compass" },
-  { label: "Community", icon: "share" },
-  { label: "Jobs", icon: "camera" },
-  { label: "Public Profile", icon: "eye" },
-  { label: "White-label URLs", icon: "link" },
+const settingsControls: readonly SidebarControl[] = [
+  { id: "white-label", label: "Manage WhiteLabel URLs", icon: "link" },
+  { id: "billing", label: "Account & billing", icon: "settings" },
 ] as const;
 
-export function StudioSidebar({ session, usesSso, onCreate, onOpenAccess, onSignOut }: StudioSidebarProps) {
+export function StudioSidebar({ session, usesSso, gettingStartedProgress, onOpenControl, onOpenAccess }: StudioSidebarProps) {
   const accountName = usesSso ? session.principal?.name || "Business Center" : "Avirasphere account";
+
+  const controlButton = (item: SidebarControl) => (
+    <button type="button" key={item.id} onClick={() => onOpenControl(item.id)}><Icon name={item.icon} /><span>{item.label}</span>{item.badge && <i>NEW</i>}</button>
+  );
 
   return (
     <aside className="studio-sidebar" aria-label="Studio sidebar">
       <a className="studio-brand studio-sidebar__brand" href="/" aria-label="Avirasphere Studio home"><span className="studio-brand__symbol"><span /></span><span><strong>AVIRASPHERE</strong><small>360 Studio</small></span></a>
 
-      <button type="button" className="studio-sidebar__create" onClick={onCreate}><Icon name="plus" /> Create new</button>
-
-      <nav className="studio-sidebar__nav" aria-label="Workspace navigation">
-        <small>Workspace</small>
-        {workspaceLinks.map((item) => <a href={item.href} key={item.label} aria-current={item.href === "#overview" ? "page" : undefined}><Icon name={item.icon} /><span>{item.label}</span></a>)}
+      <nav className="studio-sidebar__nav" aria-label="Studio navigation">
+        <small>Studio</small>
+        <a href="#overview" aria-current="page"><Icon name="grid" /><span>Home</span></a>
+        <button type="button" onClick={() => onOpenControl("teams")}><Icon name="share" /><span>Teams</span><Icon name="chevronDown" /></button>
       </nav>
 
-      <section className="studio-sidebar__team" aria-labelledby="studio-team-title">
-        <header><small id="studio-team-title">Your Studio</small><span>1</span></header>
+      <section className="studio-sidebar__team" aria-label="Teams">
         <a href="#tours"><span>{accountName.slice(0, 1).toUpperCase()}</span><span><strong>{accountName}</strong><small>{usesSso ? "Business Center workspace" : "Private workspace"}</small></span></a>
+        <button type="button" onClick={() => onOpenControl("teams")}>See all teams...</button>
       </section>
 
-      <nav className="studio-sidebar__nav studio-sidebar__nav--secondary" aria-label="Studio resources">
-        {discoveryLinks.map((item) => <button type="button" key={item.label} title={`${item.label} is mapped for the next parity milestone`}><Icon name={item.icon} /><span>{item.label}</span>{item.label === "Getting Started" && <i>Soon</i>}</button>)}
+      <nav className="studio-sidebar__nav studio-sidebar__nav--features" aria-label="Studio tools">
+        <button type="button" onClick={() => onOpenControl("marketplace")}><Icon name="spark" /><span>Marketplace</span><i>NEW</i></button>
+        <button type="button" onClick={() => onOpenControl("getting-started")}><Icon name="video" /><span>Getting started</span><i>{Math.min(5, gettingStartedProgress)}/5</i></button>
+      </nav>
+
+      <nav className="studio-sidebar__nav studio-sidebar__nav--secondary" aria-label="Community">
+        <small>Community</small>
+        {communityControls.map(controlButton)}
+      </nav>
+
+      <nav className="studio-sidebar__nav studio-sidebar__nav--secondary" aria-label="Settings">
+        <small>Settings</small>
+        {settingsControls.map(controlButton)}
       </nav>
 
       <div className="studio-sidebar__footer">
-        <button type="button"><Icon name="info" /> Help & support</button>
-        <button type="button" onClick={usesSso ? onSignOut : onOpenAccess}><Icon name="settings" /><span><strong>{accountName}</strong><small>{usesSso ? "Sign out" : "Studio access"}</small></span></button>
+        <button type="button" onClick={() => onOpenControl("refer")}><Icon name="share" /><span><strong>Refer & earn</strong><small>Share your link →</small></span></button>
+        <button type="button" onClick={() => onOpenControl("language")}><Icon name="compass" /><span>English</span></button>
+        <button type="button" onClick={() => onOpenControl("help")}><Icon name="info" /><span>Help and FAQs</span></button>
+        <button type="button" onClick={() => onOpenControl("tips")}><Icon name="spark" /><span>Tips and Tricks</span></button>
+        {!usesSso && <button type="button" onClick={onOpenAccess}><Icon name="lock" /><span>Studio access</span></button>}
       </div>
     </aside>
   );
