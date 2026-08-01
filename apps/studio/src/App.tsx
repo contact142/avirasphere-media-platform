@@ -4,6 +4,7 @@ import { TourDashboard } from "./components/TourDashboard";
 import { TourEditor } from "./components/TourEditor";
 import { TourViewer } from "./components/TourViewer";
 import { VendastaProductNavbar } from "./components/VendastaProductNavbar";
+import { brandInitials, studioBrand } from "./config/branding";
 import { getStudioSession, type StudioSession } from "./data/mediaApi";
 
 function currentPath(): string {
@@ -57,9 +58,9 @@ export function App(_props: AppProps = {}) {
   if (session.mode === "oidc" && !session.authenticated) {
     return (
       <main className="studio-boundary">
-        <span aria-hidden="true">A</span>
+        <span aria-hidden="true">{brandInitials().slice(0, 1)}</span>
         <h1>Open Studio from Business Center</h1>
-        <p>This dashboard is linked to a client account in crm.avirasphere.com.</p>
+        <p>This {studioBrand.productName} workspace is linked to a client account in the <a href={studioBrand.commandCenterUrl}>configured command center</a>.</p>
         {session.loginUrl
           ? <a className="primary-action" href={session.loginUrl}>Continue with Business Center</a>
           : <p role="alert">Choose the client’s 360 Studio project in Business Center to continue.</p>}

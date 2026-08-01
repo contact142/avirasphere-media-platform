@@ -44,6 +44,8 @@ function tour(overrides: Partial<TourRecord> = {}): TourRecord {
     shareUrl: `https://dealer-studio.example/tour/${tourId}`,
     embedUrl: `https://dealer-studio.example/tour/${tourId}?embed=1`,
     scenes: [scene(sceneAId, "Driver seat", 0), scene(sceneBId, "Rear cabin", 1)],
+    archivedAt: null,
+    leadCapture: { enabled: false, message: "To receive more information, enter your details below.", buttonLabel: "Request Information" },
     ...overrides,
   };
 }
@@ -81,6 +83,36 @@ describe("Avirasphere 360 Studio", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("shows real analytics and restores a tour from the Recycle Bin", async () => {
+    const user = userEvent.setup();
+    const archivedId = "55555555-5555-4555-8555-555555555555";
+    const archived = tour({ id: archivedId, title: "Archived lodge", archivedAt: "2026-07-18T12:00:00.000Z" });
+    const restored = { ...archived, archivedAt: null, updatedAt: "2026-07-18T13:00:00.000Z" };
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/v1/media/tours?includeArchived=1") return json({ items: [tour(), archived] });
+      if (url === "/api/v1/media/analytics") return json({ totalViews: 27, viewsThisMonth: 9, byTour: { [tourId]: 27 } });
+      if (url === `/api/v1/media/tours/${archivedId}/restore` && init?.method === "POST") return json(restored);
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
+    render(<App />);
+
+    const overview = await screen.findByRole("region", { name: "Studio overview" });
+    expect(within(overview).getByText("27")).toBeInTheDocument();
+    expect(within(overview).getByText("9")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Archived lodge" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Recycle Bin" }));
+    expect(screen.getByRole("heading", { name: "Archived lodge" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore tour" }));
+    expect(await screen.findByRole("heading", { name: "Recycle Bin is empty" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/media/tours/${archivedId}/restore`, expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ authorization: `Bearer ${uploadKey}` }),
+    }));
+  });
+
   it("opens the five-format creation picker before starting a project", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [] }));
@@ -101,7 +133,13 @@ describe("Avirasphere 360 Studio", () => {
 
   it("exposes the matching dashboard controls and creates an account-scoped collection", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [] }));
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/v1/media/collections" && init?.method === "POST") {
+        return json({ id: "66666666-6666-4666-8666-666666666666", name: "Featured properties", tourIds: [], createdAt: "2026-07-18T16:00:00.000Z", updatedAt: "2026-07-18T16:00:00.000Z" }, 201);
+      }
+      return json({ items: [] });
+    });
     render(<App />);
 
     await screen.findByRole("heading", { name: "Your Tours" });
@@ -138,7 +176,8 @@ describe("Avirasphere 360 Studio", () => {
           },
         });
       }
-      if (url === "/api/v1/media/tours") return json({ items: [] });
+      if (url === "/api/v1/media/tours?includeArchived=1") return json({ items: [] });
+      if (url === "/api/v1/media/analytics") return json({ totalViews: 0, viewsThisMonth: 0, byTour: {} });
       return json({ code: "not_found", message: "Not found" }, 404);
     });
     render(<App />);
@@ -159,7 +198,8 @@ describe("Avirasphere 360 Studio", () => {
     const oneSceneTour = tour({ scenes: [scene(sceneAId, "showroom-pano", 0)] });
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url === "/api/v1/media/tours" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/tours?includeArchived=1" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/analytics") return json({ totalViews: 0, viewsThisMonth: 0, byTour: {} });
       if (url === "/api/v1/media/tours" && init?.method === "POST") return json(emptyTour, 201);
       if (url.endsWith("/scenes") && init?.method === "POST") return json(oneSceneTour, 201);
       if (url === `/api/v1/media/tours/${tourId}`) return json(oneSceneTour);
@@ -201,7 +241,8 @@ describe("Avirasphere 360 Studio", () => {
     let uploadAttempt = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url === "/api/v1/media/tours" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/tours?includeArchived=1" && (!init?.method || init.method === "GET")) return json({ items: [] });
+      if (url === "/api/v1/media/analytics") return json({ totalViews: 0, viewsThisMonth: 0, byTour: {} });
       if (url === "/api/v1/media/tours" && init?.method === "POST") return json(emptyTour, 201);
       if (url.endsWith("/scenes") && init?.method === "POST") {
         uploadAttempt += 1;
@@ -344,6 +385,53 @@ describe("Avirasphere 360 Studio", () => {
     expect(screen.getByRole("button", { name: "Fast Rename" })).toBeInTheDocument();
   });
 
+  it("configures Lead Gen and displays account-protected captured requests", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", `/studio/${tourId}`);
+    window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
+    let editorTour = tour();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === `/api/v1/media/tours/${tourId}/leads`) return json({ items: [{
+        id: "lead-1",
+        tourId,
+        name: "Alex Client",
+        email: "alex@example.test",
+        phone: "",
+        message: "Please call me.",
+        createdAt: "2026-07-18T14:00:00.000Z",
+        deliveryStatus: "delivered",
+      }] });
+      if (url === `/api/v1/media/tours/${tourId}` && init?.method === "PATCH") {
+        editorTour = { ...editorTour, ...(JSON.parse(String(init.body)) as Partial<TourRecord>) };
+        return json(editorTour);
+      }
+      return json(editorTour);
+    });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Lead Gen" }));
+    expect(await screen.findByText("Alex Client")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Enable Lead Capture/ }));
+    await user.type(screen.getByLabelText("Where should lead notifications go?"), "leads@example.test");
+    await user.clear(screen.getByLabelText("Viewer message"));
+    await user.type(screen.getByLabelText("Viewer message"), "Ask us about this tour.");
+    await user.clear(screen.getByLabelText("Request button label"));
+    await user.type(screen.getByLabelText("Request button label"), "Request a callback");
+    await user.click(screen.getByRole("button", { name: "Save Lead Capture" }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true));
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual(expect.objectContaining({
+      leadCapture: {
+        enabled: true,
+        destinationEmail: "leads@example.test",
+        message: "Ask us about this tour.",
+        buttonLabel: "Request a callback",
+      },
+    }));
+  });
+
   it("opens the current unbranded website link from the Publish menu", async () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", `/studio/${tourId}`);
@@ -428,5 +516,37 @@ describe("Avirasphere 360 Studio", () => {
     await user.click(await screen.findByRole("button", { name: "Rear cabin" }));
     expect(screen.getByText("Rear cabin", { selector: ".viewer-title p" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Rear cabin/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("records a public view and saves a viewer lead request", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", `/tour/${tourId}`);
+    const published = tour({
+      status: "published",
+      publishedAt: "2026-07-17T20:00:00.000Z",
+      hasUnpublishedChanges: false,
+      leadCapture: { enabled: true, message: "Ask us anything about this property.", buttonLabel: "Request a callback" },
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === `/api/v1/media/tours/${tourId}/public`) return json(published);
+      if (url === `/api/v1/media/tours/${tourId}/views` && init?.method === "POST") return new Response(null, { status: 204 });
+      if (url === `/api/v1/media/tours/${tourId}/leads` && init?.method === "POST") return json({ id: "lead-2", createdAt: "2026-07-18T15:00:00.000Z", deliveryStatus: "stored" }, 201);
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Request a callback" }));
+    const dialog = screen.getByRole("dialog", { name: "Request a callback" });
+    await user.type(within(dialog).getByLabelText("Name"), "Taylor Viewer");
+    await user.type(within(dialog).getByLabelText("Email"), "taylor@example.test");
+    await user.click(within(dialog).getByRole("button", { name: "Send request" }));
+
+    expect(await within(dialog).findByText("Request received")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/media/tours/${tourId}/views`, expect.objectContaining({ method: "POST" }));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/media/tours/${tourId}/leads`, expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ name: "Taylor Viewer", email: "taylor@example.test", phone: "", message: "" }),
+    }));
   });
 });

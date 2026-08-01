@@ -15,13 +15,17 @@ The separation protects four operational needs:
 
 ```text
 My Tours dashboard ── GET summaries ─────────────┐
-New Tour / Tour Studio ── OIDC session / emergency key ──┼─ VPS tour API ── persistent host volume
+New Tour / Tour Studio ── OIDC session / emergency key ──┼─ media API ── persistent host volume
   ├─ create and save draft metadata              │    ├─ mutable tour draft JSON
   ├─ upload pano, image, or car-spin media        │    ├─ preserved JPEG/PNG/MP4/MOV sources
   ├─ set order, initial views, north, hotspots   │    ├─ immutable previews and spin frames
-  └─ host immutable revision                     │    └─ immutable revision JSON
+  ├─ host immutable revision                     │    ├─ immutable revision JSON
+  ├─ organize collections / recycle restore      │    ├─ account collection/archive metadata
+  └─ configure Lead Gen                          │    └─ private lead records + webhook status
                                                   │
 Public viewer / website iframe ── GET active revision and preview assets
+  ├─ record one view per browser session ─────────────── analytics event storage
+  └─ submit enabled request form ─────────────────────── durable lead + optional command-center webhook
 
 Tour Studio ── explicit confirmation ── Google OAuth + Places + Street View Publish APIs
   └─ resumable pano upload, place/pose/heading metadata, and scene connections
@@ -60,7 +64,7 @@ The Vite localhost gateway owns the synthetic scope. It strips any browser-provi
 
 Local UI/preview responses use same-origin isolation, capability denial, no-referrer, nosniff, and anti-framing headers. JSON API responses additionally use `default-src 'none'` and `frame-ancestors 'none'`. Production bundles omit source maps. A final HTML CSP must be authored and verified with the chosen host/CDN rather than copied from the Vite development runtime.
 
-The VPS staging stack now has filesystem-backed, account-scoped tour drafts; preserved panorama/image/video sources; immutable previews/spin frames; immutable hosted revisions; optional per-account Google Street View publication; and an OIDC session boundary with an optional emergency bearer credential. Production activation still depends on the exact Vendor Center issuer/client/claim registration. This is not the final production storage or processing model: there is still no queue, general processing worker, formal retention/backup policy, CRM data adapter, or dealer-website write adapter.
+The current production stack has filesystem-backed, account-scoped tour drafts and collections; preserved panorama/image/video sources; immutable previews/spin frames and hosted revisions; recoverable archive/restore; viewer analytics; durable lead capture with optional command-center delivery; optional per-account Google Street View publication; and an OIDC session boundary with an optional emergency bearer credential. The deployment is self-hostable and white-label configurable. Larger installations should still introduce object storage, background processing workers, formal retention/backup automation, observability, and client-owned external-service adapters without weakening these boundaries.
 
 The independent readiness auditor does not narrow that list. It is intentionally a read-only observer: it accepts only an uncredentialed loopback HTTP origin, reads the ignored token only after confirming mode `600`, never includes the value in evidence, scans the built client for a match, opens SQLite with driver `readonly` plus `PRAGMA query_only`, and sends exactly GET/HEAD. Its JSON distinguishes local harness readiness from production deployment authority; `deploymentAllowed` is always false.
 

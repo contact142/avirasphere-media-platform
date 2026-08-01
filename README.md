@@ -1,134 +1,145 @@
 # Avirasphere 360 Studio
 
-An original, clean-room interactive-media studio for vehicle inventory. The VPS-hosted product follows the focused CloudPano workflow: visual tour library, multi-image Insta360 upload, real vehicle spins from MP4/MOV walkarounds, scene editing and linking, preview, immutable hosting, Google Street View publication, sharing, and website embeds.
+![Avirasphere 360 Studio banner](apps/studio/public/marketing/avirasphere-360-studio-banner.png)
 
-This repository is intentionally separate from the Avirasphere marketing site. It can evolve, deploy, and roll back without coupling dealer operations to public-site releases.
+A self-hosted, white-label platform for creating, editing, publishing, measuring, and sharing immersive tours. The product follows the efficient workflow users expect from CloudPano while using original Avirasphere code, copy, and visual assets.
 
-## Safety status
+Production: [studio.avirasphere.com](https://studio.avirasphere.com/)
 
-The VPS staging deployment accepts operator-authorized, explicitly selected panorama, vehicle-spin, and flat-image media:
+| Studio dashboard | Creation menu |
+| --- | --- |
+| ![Tour dashboard with analytics, creation tools, and tour library](docs/images/studio-dashboard.png) | ![Create menu for virtual tours, video tours, slideshows, and spins](docs/images/studio-create-menu.png) |
 
-- uploaded sources are operator-owned media and remain isolated from the retained synthetic research packages;
-- the media API validates panorama structure and approximately 2:1 geometry, validates flat JPEG/PNG images, and uses FFmpeg to decode bounded MP4/MOV walkarounds into immutable 12–72-frame spin sequences;
-- mutable draft metadata is separate from immutable published revision files;
-- editing a published tour never mutates the active public revision;
-- source retrieval requires an account-scoped Studio session or the emergency bearer credential, while derivatives and published manifests are public by design;
-- archive operations remove a tour from the dashboard without erasing preserved sources or revision files;
-- the optional legacy shadow API still binds to `127.0.0.1`, accepts only GET/HEAD, and is not imported by the shipped Studio UI;
-- the readiness auditor opens SQLite with `readonly` plus `query_only`, targets loopback HTTP only, sends GET/HEAD only, never repairs state, and always reports production deployment as blocked;
-- local UI/API responses deny sensitive browser capabilities and framing; API JSON uses a deny-all CSP, and production builds emit no source maps;
-- the ignored `var/shadow.sqlite` database and its WAL/shared-memory sidecars are forced to owner-only permissions and contain synthetic snapshots, normalized media-manifest evidence, and append-only local provenance only;
-- the ignored `var/dev-read-token` is generated with owner-only permissions and injected by the Vite gateway, never shipped to browser code;
-- optional Google publication requires explicit operator confirmation plus a separately authorized, account-scoped Google connection; Business Center identity can be connected without granting any CRM data, dealer-website write, or general processing-worker access.
+## What is production-backed
 
-## Application routes
+| Capability | Status |
+| --- | --- |
+| Account-scoped dashboard, search, filters, sorting, grid/list views | Live |
+| Virtual tours, photo slideshows, vehicle spins, and product spins | Live |
+| Multi-scene upload, validation, ordering, and fast rename | Live |
+| Initial view, north point, scene links, automatic linkbacks, and infospots | Live |
+| Draft preview and immutable published revisions | Live |
+| Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Live |
+| Public viewer analytics and per-tour reporting | Live |
+| Viewer lead capture, private lead inbox, and optional command-center webhook | Live |
+| Account-scoped collections | Live |
+| Recycle Bin archive and restore | Live |
+| Google Places, OAuth, resumable Street View upload, pose, and tour connections | Live when Google credentials are configured |
+| Business Center OIDC, tenant isolation, and contextual account launch | Live when the command-center app is configured |
+| Brand name, product name, logo, domain, banner, and sales sheet | Build-time white-label configuration |
 
-| Route | Purpose | Current data boundary |
-| --- | --- | --- |
-| `/` | My Tours card dashboard and New Tour wizard | VPS tour library |
-| `/studio/{tourId}` | Mixed panorama, car-spin, and image scene editor | Current mutable draft plus preserved scene media |
-| `/tour/{tourId}?preview=1` | Draft viewer preview | Current draft manifest |
-| `/tour/{tourId}` | Public interactive 360° tour | Active immutable published revision |
-| `/tour/{tourId}?embed=1` | Website iframe viewer | Active immutable published revision |
-| `/pano/{id}` | Backward-compatible legacy one-scene viewer | Legacy panorama record |
+Marketplace billing, community/forum data, AI generation, floor-plan processing, and referral programs are integration surfaces, not bundled third-party services. Their controls disclose readiness instead of pretending an external service is connected.
 
-See the full [application index and route map](docs/INDEX.md).
+## Main workflows
 
-Business Center account launches, OIDC environment values, tenant migration, trusted framing, and Vendor Center project-template setup are documented in [Business Center SSO and project setup](docs/business-center-sso.md).
+- Create a virtual tour, guided video experience, photo slideshow, vehicle spin, or product spin.
+- Upload true 2:1 JPEG panoramas, supporting JPEG/PNG images, or bounded MP4/MOV walkarounds.
+- Arrange and rename scenes, set the opening view and north, and connect scenes with spherical hotspots.
+- Configure the viewer, Lead Gen, account team, and publishing from the CloudPano-shaped editor rail.
+- Preview privately, publish an immutable revision, and share branded, unbranded, or embedded links.
+- Measure public viewer sessions, collect customer requests, organize projects in collections, and restore archived tours.
+- Optionally publish eligible panoramas to Google Street View.
 
-## Run locally
+## Local development
 
-Requires a current Node.js release and npm.
+Requirements: Node.js 22+, npm, and FFmpeg/FFprobe for real video-to-spin processing.
 
 ```bash
-npm install
+npm ci
+cp .env.example .env
+npm run typecheck
+```
+
+Start the media service in terminal one:
+
+```bash
+MEDIA_DATA_DIR=./var/media \
+MEDIA_UPLOAD_KEY=replace-with-a-32-character-local-key \
+PUBLIC_ORIGIN=http://127.0.0.1:5173 \
+PORT=5175 \
+npx tsx apps/media-api/src/server.ts
+```
+
+Start Studio in terminal two:
+
+```bash
 npm run dev
 ```
 
-Then open `http://127.0.0.1:5173/`. To validate the complete workspace:
+Open `http://127.0.0.1:5173/`. The Vite development proxy sends media and authentication requests to port `5175`.
+
+Run the full repository gate before publishing:
 
 ```bash
 npm run check
 ```
 
-`check` runs TypeScript validation, unit/component tests, and a production Vite build. `npm run preview` serves the built application without changing any external system.
+## Import as a client-owned product
 
-## VPS staging deployment
+The repository is designed to be forked or imported without editing product source code.
 
-The Studio and tour service are built on the Hermes VPS using [`deploy/docker-compose.yml`](deploy/docker-compose.yml). Traefik serves both over HTTPS at `dealer-studio.2-24-84-30.sslip.io`. The media service uses a persistent host volume, accepts verified account-scoped Business Center sessions or an optional VPS-held emergency key for draft mutations, preserves originals, uses FFmpeg for vehicle-spin frame extraction, generates immutable web derivatives, writes immutable publish revisions, and exposes stable public share/embed routes. The identity boundary does not add a CRM data or dealer-website write adapter.
+1. Import the repository into the client’s GitHub organization.
+2. Copy `.env.example` to the deployment environment and replace the domain, branding, storage paths, and secrets.
+3. Put the client logo and marketing files in `apps/studio/public/` or point the branding variables at hosted assets.
+4. Register the client’s command-center/OIDC application and use the exact callback URL from the new public domain.
+5. Create a durable host directory for `MEDIA_DATA_PATH`; back up the entire directory.
+6. Configure Google and the lead webhook only when those integrations are required.
+7. Build and start the stack with `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build`.
+8. Verify health, SSO account isolation, upload, publish, viewer, lead, archive/restore, and backup restoration before launch.
 
-### Google Maps / Street View setup
+The full ownership and launch procedure is in [Client import and handoff](docs/client-handoff.md). Business Center registration details are in [Business Center SSO](docs/business-center-sso.md).
 
-Google publication stays disabled until these server-only values are configured in the VPS deployment environment:
+### White-label variables
 
-```dotenv
-GOOGLE_CLIENT_ID=your-oauth-client-id
-GOOGLE_CLIENT_SECRET=your-oauth-client-secret
-GOOGLE_MAPS_API_KEY=your-server-api-key
-GOOGLE_REDIRECT_URI=https://dealer-studio.2-24-84-30.sslip.io/api/v1/media/google/oauth/callback
-```
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `VITE_STUDIO_BRAND_NAME` | Display brand and viewer wordmark | `Avirasphere` |
+| `VITE_STUDIO_PRODUCT_NAME` | Product label | `360 Studio` |
+| `VITE_STUDIO_LOGO_URL` | Public logo URL or path | Built-in symbol |
+| `VITE_STUDIO_COMMAND_CENTER_URL` | Client command-center home | `https://crm.avirasphere.com` |
+| `VITE_STUDIO_MARKETING_BANNER_URL` | Dashboard banner | Included Avirasphere banner |
+| `VITE_STUDIO_SALES_SHEET_URL` | Sales-sheet link | Included PDF |
+| `STUDIO_HOST` / `STUDIO_ALT_HOST` | Traefik host rules | Avirasphere production hosts |
+| `STUDIO_PUBLIC_ORIGIN` | Canonical share and callback origin | `https://studio.avirasphere.com` |
+| `MEDIA_DATA_PATH` | Durable host storage | `/opt/avirasphere-media-data` |
 
-Enable the Street View Publish API and Places API (New) in the same Google Cloud project, add the exact redirect URI to the OAuth web client, then use **Publish → Google Street View** in Studio to connect the Google account. Refresh credentials are AES-GCM encrypted on the VPS with a key derived from the Studio server secret. Publishing is available only after the tour has an active hosted revision, and every request requires an explicit confirmation in the dialog.
+Vite values are compiled into the Studio image. Rebuild the `studio` service after changing them. Secrets are server-only and must never use a `VITE_` prefix.
 
-To exercise the same fixtures through the local HTTP boundary, use two terminals:
+## Command-center delivery
 
-```bash
-npm run start:api
-```
+Set `LEAD_WEBHOOK_URL` to an HTTPS endpoint and optionally set `LEAD_WEBHOOK_SECRET`. Every public lead is stored first, then delivered as a `tour.lead.created` event. A command-center outage does not discard the lead; the inbox records `delivery_failed` for follow-up.
 
-```bash
-VITE_SHADOW_API_ENABLED=true npm run dev
-```
+Business Center OIDC scopes every tour, collection, lead inbox, analytics report, and Google credential to the verified account. Access-key mode remains available for local development and emergency administration.
 
-The UI proxies `/api` to `127.0.0.1:5174`. That server-side gateway removes browser-supplied authority headers, injects the fixed synthetic tenant/role, and authenticates to the API with a generated owner-only token. This is a trustworthy local service boundary, not the production user identity model.
+## Storage and recovery
 
-With the API running and a current production build present, run the independent local readiness evidence pass:
+The media service stores account-owned data beneath `MEDIA_DATA_PATH`:
 
-```bash
-npm run readiness
-```
+- preserved source media and immutable derivatives;
+- mutable tour draft manifests;
+- immutable published revisions;
+- Recycle Bin metadata;
+- collections, analytics, and captured leads;
+- encrypted Google refresh credentials.
 
-It prints a redacted JSON report, changes nothing, and exits nonzero when a local invariant fails. `npm run readiness -- --static-only` skips HTTP and labels the result `partial`; neither mode authorizes deployment.
+Back up the complete directory as one unit. Do not back up only the image files—the JSON manifests and revision pointers are required for a consistent restore.
 
-## Workspace
+## Repository map
 
-- `apps/studio` — My Tours dashboard, mixed-media editor, real spin/public tour viewer, Google publication flow, share/embed experience, and legacy-viewer compatibility.
-- `apps/api` — localhost-only GET/HEAD shadow API and [OpenAPI contract](apps/api/openapi.json).
-- `apps/media-api` — VPS tour draft, panorama/image validation, spin processing, immutable revision, Google Street View publication, and public delivery service with an [OpenAPI contract](apps/media-api/openapi.json).
-- `packages/contracts` — shared inventory/media-manifest contracts, filtering, publish gates, and next-action logic.
-- `packages/local-read-auth` — private localhost gateway-token creation and constant-time verification.
-- `packages/synthetic-data` — invented Dykes fixture records and source provenance.
-- `packages/shadow-service` — tenant scope, repository interface, reconciliation, and read models.
-- `packages/shadow-persistence` — versioned SQLite migrations, atomic current snapshot, normalized inventory/finding/publish-check/media projections, immutable revision/history/import audit, append-only workflow observations, and immutable ingestion-run evidence.
-- `packages/source-ingestion` — read-only adapter contract, tenant/source provenance gates, cancellation, reconciliation policy, idempotent persistence handoff, and redacted outcome classification.
-- `packages/spin-viewer` — reusable pointer, keyboard, button, and scrubber-driven image-sequence viewer.
-- `packages/readiness-audit` — independent OpenAPI/build/file-mode/query-only-SQLite/loopback-HTTP evidence with categorical risks and operator actions; no remediation or deployment authority.
-- `docs/architecture.md` — deployment boundary, invariants, and future service seams.
-- `docs/next-production-slice.md` — exact gated path from this fixture to a Dykes shadow pilot.
-- `docs/INDEX.md` — route, package, workflow, and evidence sitemap.
+- `apps/studio` — dashboard, creation flow, editor, public viewer, Lead Gen, reports, and sharing.
+- `apps/media-api` — account-scoped persistence, media processing, publishing, analytics, leads, collections, SSO boundary, and Google integration.
+- `apps/media-api/openapi.json` — current machine-readable API contract.
+- `packages/spin-viewer` — reusable pointer, touch, keyboard, button, and scrubber-driven image-sequence viewer.
+- `deploy` — hardened Nginx image, media API image, Traefik routing, security headers, and persistent volume wiring.
+- `docs/INDEX.md` — route and documentation sitemap.
+- `docs/cloudpano-parity-spec.md` — honest parity and integration matrix.
 
-## Product foundation delivered
+The earlier synthetic inventory research packages remain isolated from the shipped Studio entry point. They are retained for tests and provenance work but are not part of the client-facing 360 Studio browser bundle.
 
-- Avirasphere-branded Studio dashboard with account navigation, real project metrics, five creation formats, search/filter/sort, grid/list views, and View, Edit, Share, Clone, and recoverable Delete actions.
-- Five-format creation picker for virtual tours, video tours, photo slideshows, vehicle spins, and product spins, connected to the existing two-step title/media flow.
-- Authenticated VPS validation for true 2:1 equirectangular JPEGs from Insta360 cameras.
-- Real MP4/MOV vehicle spins with bounded FFprobe validation, FFmpeg frame extraction, drag/touch/keyboard/scrubber controls, adjacent-frame preloading, and preserved private source video.
-- Preserved originals and immutable panorama, flat-image, and spin-frame derivatives.
-- Persistent multi-scene tour drafts with drag ordering and accessible left/right ordering controls.
-- Full-canvas WebGL panorama editor with per-scene initial view and north point.
-- Spherical scene-link hotspots, advanced information hotspots with safe outbound links/styles, and automatic linkback.
-- Tour design settings for accent, auto rotation, and public scene ribbon.
-- Draft preview, immutable published revisions, and a stable active-revision pointer.
-- Public viewer with scene navigation, hotspot interaction, fullscreen, branded/unbranded variants, and iframe mode.
-- Share modal with direct link, embed code, and social actions.
-- Google Places target search, OAuth account connection, current Google photo requirements, resumable Street View uploads with interruption recovery, per-scene pose/heading/place metadata, scene connections, and persisted photo/share status.
-- Backward compatibility for previously published `/pano/{id}` links.
-- Focused tests for creation, true spin delivery, Google configuration gates, multi-scene editing, live-revision stability, linking, publishing, share output, cloning, and archive behavior.
+## Clean-room boundary
 
-The earlier synthetic inventory/control-plane packages remain isolated research infrastructure. They are not imported by the Studio entry point and therefore are not present in the shipped browser bundle.
+This is an original implementation informed by observed product behavior. No CloudPano source code, private API, authenticated customer data, proprietary media, or branded visual asset is included. “Parity” in this repository means matching useful workflows and controls, not redistributing another company’s product.
 
-## Evidence lineage
+## License and ownership
 
-Behavioral requirements came from the clean-room evidence workspace at `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis`. No vendor source, copy, layout, brand assets, private media, credentials, or authenticated data was transferred into this implementation.
-
-The account-scoped Vendasta OIDC identity foundation is implemented, including contextual `account_id` authorization, the required post-login account-access check, verified UserInfo, and the Business Center product navbar. Production activation still requires the Vendor Center client registration and secure deployment of its generated secret. The next infrastructure move is authoritative workflow-command, object-media, durable job, backup, and public-revision storage. The normalized finding/publish-check/media-manifest projections remain synthetic observation evidence only. That foundation is followed by the separately authorized Dykes read-only adapter described in [next-production-slice.md](docs/next-production-slice.md)—not a production deployment.
+Add the client’s chosen license and ownership notice before transferring the fork. Confirm rights to every logo, banner, font, panorama, video, floor plan, and sales document placed in the client repository or storage volume.

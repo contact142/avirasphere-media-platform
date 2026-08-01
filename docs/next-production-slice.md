@@ -1,5 +1,7 @@
 # Next production slice: Dykes shadow pilot
 
+> Historical research plan: this document describes the retained synthetic inventory/shadow-service work, not the current 360 Studio production handoff. For the active client product, use [Client import and handoff](client-handoff.md) and [CloudPano workflow parity map](cloudpano-parity-spec.md).
+
 ## Outcome
 
 Replace synthetic fixture reads with a controlled, read-only shadow feed for a small Dykes inventory cohort while keeping every production mutation disabled. The existing Dykes vehicle page and still gallery remain authoritative and unchanged.

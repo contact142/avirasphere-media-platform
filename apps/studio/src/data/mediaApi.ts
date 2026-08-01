@@ -59,6 +59,38 @@ export interface GooglePublication {
   readonly errorCode?: string;
 }
 
+export interface TourLeadCapture {
+  readonly enabled: boolean;
+  readonly destinationEmail?: string;
+  readonly message: string;
+  readonly buttonLabel: string;
+}
+
+export interface TourLeadRecord {
+  readonly id: string;
+  readonly tourId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly phone: string;
+  readonly message: string;
+  readonly createdAt: string;
+  readonly deliveryStatus: "stored" | "delivered" | "delivery_failed";
+}
+
+export interface StudioAnalytics {
+  readonly totalViews: number;
+  readonly viewsThisMonth: number;
+  readonly byTour: Readonly<Record<string, { readonly totalViews: number; readonly viewsThisMonth: number }>>;
+}
+
+export interface TourCollection {
+  readonly id: string;
+  readonly name: string;
+  readonly tourIds: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface TourRecord {
   readonly id: string;
   readonly title: string;
@@ -77,6 +109,8 @@ export interface TourRecord {
   readonly shareUrl: string;
   readonly embedUrl: string;
   readonly scenes: readonly TourScene[];
+  readonly archivedAt: string | null;
+  readonly leadCapture: TourLeadCapture;
   readonly googlePublication?: GooglePublication;
   readonly legacy?: boolean;
   readonly revisionId?: string;
@@ -87,6 +121,7 @@ export interface TourUpdate {
   readonly accent: string;
   readonly autoRotate: boolean;
   readonly sceneRibbon: boolean;
+  readonly leadCapture: TourLeadCapture;
   readonly initialSceneId: string | null;
   readonly scenes: readonly Pick<TourScene, "id" | "title" | "order" | "initialView" | "north" | "hotspots">[];
 }
@@ -245,9 +280,52 @@ export async function logoutStudioSession(): Promise<void> {
   if (!response.ok) await parseResponse<never>(response);
 }
 
-export async function listTours(signal?: AbortSignal): Promise<readonly TourRecord[]> {
-  const response = await fetch("/api/v1/media/tours", { headers: { accept: "application/json" }, signal });
+export async function listTours(signal?: AbortSignal, includeArchived = false): Promise<readonly TourRecord[]> {
+  const response = await fetch(`/api/v1/media/tours${includeArchived ? "?includeArchived=1" : ""}`, { headers: { accept: "application/json" }, signal });
   return (await parseResponse<TourListResponse>(response)).items;
+}
+
+export async function getStudioAnalytics(signal?: AbortSignal): Promise<StudioAnalytics> {
+  const response = await fetch("/api/v1/media/analytics", { headers: { accept: "application/json" }, signal });
+  const analytics = await parseResponse<Partial<StudioAnalytics>>(response);
+  return {
+    totalViews: Number.isFinite(analytics.totalViews) ? Number(analytics.totalViews) : 0,
+    viewsThisMonth: Number.isFinite(analytics.viewsThisMonth) ? Number(analytics.viewsThisMonth) : 0,
+    byTour: analytics.byTour && typeof analytics.byTour === "object" ? analytics.byTour : {},
+  };
+}
+
+export async function listTourCollections(signal?: AbortSignal): Promise<readonly TourCollection[]> {
+  const response = await fetch("/api/v1/media/collections", { headers: { accept: "application/json" }, signal });
+  const items = (await parseResponse<{ readonly items?: unknown }>(response)).items;
+  if (!Array.isArray(items)) return [];
+  return items.filter((item): item is TourCollection => Boolean(item && typeof item === "object" && "id" in item && "name" in item && "tourIds" in item && Array.isArray(item.tourIds)));
+}
+
+export async function createTourCollection(name: string, uploadKey: string): Promise<TourCollection> {
+  const response = await fetch("/api/v1/media/collections", {
+    method: "POST",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify({ name }),
+  });
+  return parseResponse<TourCollection>(response);
+}
+
+export async function updateTourCollection(collection: Pick<TourCollection, "id" | "name" | "tourIds">, uploadKey: string): Promise<TourCollection> {
+  const response = await fetch(`/api/v1/media/collections/${encodeURIComponent(collection.id)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(uploadKey),
+    body: JSON.stringify({ name: collection.name, tourIds: collection.tourIds }),
+  });
+  return parseResponse<TourCollection>(response);
+}
+
+export async function deleteTourCollection(id: string, uploadKey: string): Promise<void> {
+  const response = await fetch(`/api/v1/media/collections/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
+  });
+  if (!response.ok) await parseResponse<never>(response);
 }
 
 export async function getTour(id: string, signal?: AbortSignal): Promise<TourRecord> {
@@ -264,6 +342,31 @@ export async function getPublicTour(id: string, signal?: AbortSignal): Promise<T
     signal,
   });
   return parseResponse<TourRecord>(response);
+}
+
+export async function recordTourView(id: string): Promise<void> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/views`, {
+    method: "POST",
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) await parseResponse<never>(response);
+}
+
+export async function submitTourLead(id: string, lead: { readonly name: string; readonly email: string; readonly phone: string; readonly message: string }): Promise<{ readonly id: string; readonly createdAt: string; readonly deliveryStatus: TourLeadRecord["deliveryStatus"] }> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/leads`, {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify(lead),
+  });
+  return parseResponse<{ readonly id: string; readonly createdAt: string; readonly deliveryStatus: TourLeadRecord["deliveryStatus"] }>(response);
+}
+
+export async function listTourLeads(id: string, uploadKey: string, signal?: AbortSignal): Promise<readonly TourLeadRecord[]> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/leads`, {
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
+    signal,
+  });
+  return (await parseResponse<{ readonly items: readonly TourLeadRecord[] }>(response)).items;
 }
 
 export async function createTour(title: string, stockNumber: string, uploadKey: string): Promise<TourRecord> {
@@ -398,6 +501,14 @@ export async function archiveTour(id: string, uploadKey: string): Promise<void> 
     headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
   });
   if (!response.ok) await parseResponse<never>(response);
+}
+
+export async function restoreTour(id: string, uploadKey: string): Promise<TourRecord> {
+  const response = await fetch(`/api/v1/media/tours/${encodeURIComponent(id)}/restore`, {
+    method: "POST",
+    headers: { accept: "application/json", ...authorizationHeaders(uploadKey) },
+  });
+  return parseResponse<TourRecord>(response);
 }
 
 export async function listPanoramas(inventoryItemId: string, signal?: AbortSignal): Promise<readonly PanoramaRecord[]> {

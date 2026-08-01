@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import type { StudioSession, TourRecord } from "../data/mediaApi";
+import { studioBrand } from "../config/branding";
+import type { StudioAnalytics, StudioSession, TourRecord } from "../data/mediaApi";
 import { Icon, type IconName } from "./Icon";
 
 export type StudioControlId =
@@ -27,6 +28,7 @@ interface StudioControlDialogProps {
   readonly control: StudioControlId;
   readonly session: StudioSession;
   readonly tours: readonly TourRecord[];
+  readonly analytics: StudioAnalytics;
   readonly onClose: () => void;
   readonly onCreate: () => void;
   readonly onSignOut: () => void;
@@ -55,7 +57,7 @@ const copy: Record<StudioControlId, ControlCopy> = {
     title: "Marketplace",
     description: "Extend a tour with publishing, presentation, and lead-generation tools.",
     icon: "spark",
-    points: ["Google Street View publishing is connected.", "Hosted and MLS-safe sharing are connected.", "Floorplans, AI media, and lead capture show their account readiness before activation."],
+    points: ["Google Street View publishing is connected.", "Hosted, MLS-safe sharing, analytics, and lead capture are connected.", "Floorplans and AI media show account readiness before activation."],
     action: "create",
     actionLabel: "Create an experience",
   },
@@ -159,9 +161,9 @@ const copy: Record<StudioControlId, ControlCopy> = {
   reports: {
     eyebrow: "Analytics",
     title: "Reports",
-    description: "Viewer event tracking is not connected, so Studio will not invent reach or view totals.",
+    description: "Review real public-view activity recorded by the hosted tour viewer.",
     icon: "pulse",
-    points: ["Published-project totals remain available now.", "Reach, monthly views, and referral sources require an analytics event pipeline."],
+    points: ["Total reach counts public tour-view sessions.", "Monthly views reset by UTC calendar month.", "Per-tour analytics are retained in account-scoped server storage."],
   },
   "ai-skybox": {
     eyebrow: "Create",
@@ -190,12 +192,12 @@ const copy: Record<StudioControlId, ControlCopy> = {
   },
 };
 
-export function StudioControlDialog({ control, session, tours, onClose, onCreate, onSignOut }: StudioControlDialogProps) {
+export function StudioControlDialog({ control, session, tours, analytics, onClose, onCreate, onSignOut }: StudioControlDialogProps) {
   const content = copy[control];
   const published = tours.filter((tour) => tour.status === "published").length;
   const scenes = tours.reduce((total, tour) => total + tour.scenes.length, 0);
   const onGoogle = tours.filter((tour) => Boolean(tour.googlePublication)).length;
-  const accountName = session.authenticated ? session.principal?.name || "Business Center" : "Avirasphere account";
+  const accountName = session.authenticated ? session.principal?.name || "Business Center" : `${studioBrand.brandName} account`;
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -220,7 +222,10 @@ export function StudioControlDialog({ control, session, tours, onClose, onCreate
         <div className="studio-control-dialog__body">
           <p>{content.description}</p>
           {(control === "teams" || control === "billing") && <article className="studio-control-account"><span>{accountName.slice(0, 1).toUpperCase()}</span><div><strong>{accountName}</strong><small>{session.authenticated ? "Business Center workspace" : "Private Studio workspace"}</small></div><i>Active</i></article>}
-          {control === "getting-started" ? (
+          {control === "reports" ? <>
+            <dl className="studio-report-summary"><div><dt>Total reach</dt><dd>{analytics.totalViews.toLocaleString()}</dd></div><div><dt>Views this month</dt><dd>{analytics.viewsThisMonth.toLocaleString()}</dd></div><div><dt>Published tours</dt><dd>{published}</dd></div></dl>
+            <ul>{content.points.map((point) => <li key={point}><Icon name="check" /><span>{point}</span></li>)}</ul>
+          </> : control === "getting-started" ? (
             <ol className="studio-checklist">
               {content.points.map((point, index) => {
                 const complete = [true, tours.length > 0, scenes > 0, published > 0, onGoogle > 0][index];

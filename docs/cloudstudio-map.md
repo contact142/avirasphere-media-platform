@@ -1,6 +1,6 @@
 # CloudPano Studio behavior map
 
-Last updated: 2026-07-17.
+Last updated: 2026-08-01.
 
 This document maps the public CloudPano Studio workflow into Avirasphere's original implementation. It is a clean-room behavior map: screen hierarchy, actions, state transitions, and output contracts are reproduced from public product/help evidence, while vendor source, assets, branding, copy, and pixel-identical layout are excluded.
 
@@ -17,6 +17,8 @@ My Tours dashboard
   → Preview the complete viewer
   → Publish an immutable revision
   → Share direct link, iframe embed, or social link
+  → Measure public sessions and capture enabled viewer requests
+  → Organize account collections or archive/restore from Recycle Bin
   → Optionally publish eligible panoramas to Google Street View
 ```
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent } from "react";
-import { getTour, MediaApiError, publishTour, sceneAccept, sceneFileIssue, updateTour, uploadTourScene, type StudioSession, type TourHotspot, type TourRecord, type TourScene, type TourSceneKind, type TourUpdate, type TourView } from "../data/mediaApi";
+import { brandInitials, studioBrand } from "../config/branding";
+import { getTour, listTourLeads, MediaApiError, publishTour, sceneAccept, sceneFileIssue, updateTour, uploadTourScene, type StudioSession, type TourHotspot, type TourLeadCapture, type TourLeadRecord, type TourRecord, type TourScene, type TourSceneKind, type TourUpdate, type TourView } from "../data/mediaApi";
 import { GoogleStreetViewDialog } from "./GoogleStreetViewDialog";
 import { Icon, type IconName } from "./Icon";
 import { SceneMediaViewer } from "./SceneMediaViewer";
@@ -13,6 +14,7 @@ export interface TourEditorProps {
 }
 
 const accessStorageKey = "avirasphere-studio-access";
+const defaultLeadCapture: TourLeadCapture = { enabled: false, message: "To receive more information, enter your details below.", buttonLabel: "Request Information" };
 const vehicleSceneNames = ["Exterior", "Driver Seat", "Dashboard", "Front Cabin", "Rear Cabin", "Cargo Area", "Engine Bay"] as const;
 const editorApps: readonly { readonly id: string; readonly label: string; readonly description: string; readonly icon: IconName }[] = [
   { id: "floorplans", label: "Floor Plans", description: "Connect scene pins to a schematic or dollhouse.", icon: "grid" },
@@ -54,6 +56,7 @@ function updatePayload(tour: TourRecord): TourUpdate {
     accent: tour.accent,
     autoRotate: tour.autoRotate,
     sceneRibbon: tour.sceneRibbon,
+    leadCapture: tour.leadCapture ?? defaultLeadCapture,
     initialSceneId: tour.initialSceneId,
     scenes: tour.scenes.map(({ id, title, order, initialView, north, hotspots }) => ({ id, title, order, initialView, north, hotspots })),
   };
@@ -99,6 +102,9 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
   const [addSceneOpen, setAddSceneOpen] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState({ accent: "#6757e7", autoRotate: false, sceneRibbon: true });
+  const [leadDraft, setLeadDraft] = useState<TourLeadCapture>(defaultLeadCapture);
+  const [leads, setLeads] = useState<readonly TourLeadRecord[]>([]);
+  const [leadLoadState, setLeadLoadState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
   const [hotspotKind, setHotspotKind] = useState<"link" | "info" | null>(null);
   const [hotspotLabel, setHotspotLabel] = useState("");
   const [hotspotDescription, setHotspotDescription] = useState("");
@@ -134,11 +140,23 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
       setTour(record);
       latestTourRef.current = record;
       setDraftTitle(record.title);
+      setLeadDraft({ ...(record.leadCapture ?? defaultLeadCapture), destinationEmail: record.leadCapture?.destinationEmail ?? session.principal?.email ?? "" });
       const initial = record.initialSceneId ?? ordered(record.scenes)[0]?.id ?? "";
       setSelectedSceneId(initial);
     }, () => setFailed(true));
     return () => controller.abort();
   }, [tourId]);
+
+  useEffect(() => {
+    if (editorSection !== "leads" || !tour || (!usesSso && uploadKey.length < 24)) return;
+    const controller = new AbortController();
+    setLeadLoadState("loading");
+    void listTourLeads(tour.id, uploadKey, controller.signal).then((items) => {
+      setLeads(items);
+      setLeadLoadState("ready");
+    }, () => setLeadLoadState("failed"));
+    return () => controller.abort();
+  }, [editorSection, tour?.id, uploadKey, usesSso]);
 
   const scenes = useMemo(() => ordered(tour?.scenes ?? []), [tour?.scenes]);
   const selectedScene = scenes.find((scene) => scene.id === selectedSceneId) ?? scenes[0] ?? null;
@@ -340,6 +358,24 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
   const saveBrandKit = () => {
     if (!tour) return;
     void persist({ ...tour, ...settingsDraft, hasUnpublishedChanges: true }, "Brand Kit saved.");
+  };
+
+  const saveLeadCapture = () => {
+    if (!tour) return;
+    const destinationEmail = leadDraft.destinationEmail?.trim().toLowerCase() ?? "";
+    if (leadDraft.enabled && !destinationEmail) {
+      setSaveState("failed");
+      setNotice("Enter the email that should receive lead notifications.");
+      return;
+    }
+    const nextLeadCapture: TourLeadCapture = {
+      enabled: leadDraft.enabled,
+      ...(destinationEmail ? { destinationEmail } : {}),
+      message: leadDraft.message.trim() || defaultLeadCapture.message,
+      buttonLabel: leadDraft.buttonLabel.trim() || defaultLeadCapture.buttonLabel,
+    };
+    setLeadDraft(nextLeadCapture);
+    void persist({ ...tour, leadCapture: nextLeadCapture, hasUnpublishedChanges: true }, leadDraft.enabled ? "Lead capture enabled." : "Lead capture disabled.");
   };
 
   const openEditorApp = (appId: string, label: string) => {
@@ -560,7 +596,7 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
               <button type="button" role="menuitem" onClick={downloadTourBackup}><Icon name="download" /><span><strong>Download</strong><small>Save the tour structure as a JSON backup</small></span></button>
             </div>}
           </div>
-          <span className="editor-avatar" title={usesSso ? `${session.principal?.name} · ${session.principal?.accountId}` : "Avirasphere Studio"}>{usesSso ? (session.principal?.name || "AS").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() : "AS"}</span>
+          <span className="editor-avatar" title={usesSso ? `${session.principal?.name} · ${session.principal?.accountId}` : studioBrand.fullName}>{usesSso ? (session.principal?.name || brandInitials()).split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() : brandInitials()}</span>
         </div>
       </header>
 
@@ -607,11 +643,18 @@ export function TourEditor({ session, tourId, onBack, onPreview }: TourEditorPro
             <button type="button" className="editor-panel-primary" onClick={saveBrandKit}><Icon name="check" /> Save Brand Kit</button>
           </div>}
 
-          {editorSection === "leads" && <div className="editor-control-form editor-control-status"><span><Icon name="info" /></span><h3>Lead capture is not active</h3><p>This account has no connected lead destination, so Studio will not collect customer details without somewhere secure to send them.</p><button type="button" disabled={tour.scenes.length === 0} onClick={() => void preview()}><Icon name="eye" /> Preview customer tour</button></div>}
+          {editorSection === "leads" && <div className="editor-control-form editor-lead-panel">
+            <label className="switch-row"><span><strong>Enable Lead Capture</strong><small>Show a request-information button in the published viewer</small></span><input type="checkbox" checked={leadDraft.enabled} onChange={(event) => { const enabled = event.currentTarget.checked; setLeadDraft((current) => ({ ...current, enabled })); }} /></label>
+            <label>Where should lead notifications go?<input type="email" value={leadDraft.destinationEmail ?? ""} placeholder={session.principal?.email || "leads@example.com"} onChange={(event) => { const destinationEmail = event.currentTarget.value; setLeadDraft((current) => ({ ...current, destinationEmail })); }} /></label>
+            <label>Viewer message<textarea rows={3} maxLength={240} value={leadDraft.message} onChange={(event) => { const message = event.currentTarget.value; setLeadDraft((current) => ({ ...current, message })); }} /></label>
+            <label>Request button label<input maxLength={60} value={leadDraft.buttonLabel} onChange={(event) => { const buttonLabel = event.currentTarget.value; setLeadDraft((current) => ({ ...current, buttonLabel })); }} /></label>
+            <button type="button" className="editor-panel-primary" disabled={leadDraft.enabled && !leadDraft.destinationEmail?.trim()} onClick={saveLeadCapture}><Icon name="check" /> Save Lead Capture</button>
+            <section className="captured-leads" aria-labelledby="captured-leads-title"><header><div><small>Captured Leads</small><h3 id="captured-leads-title">{leads.length} {leads.length === 1 ? "request" : "requests"}</h3></div>{leadLoadState === "loading" && <span className="spinner" />}</header>{leadLoadState === "failed" ? <p>Lead records could not be loaded.</p> : leads.length === 0 ? <p>No viewers have requested information from this tour yet.</p> : <ul>{leads.slice(0, 20).map((lead) => <li key={lead.id}><span>{lead.name.slice(0, 1).toUpperCase()}</span><div><strong>{lead.name}</strong><a href={`mailto:${lead.email}`}>{lead.email}</a><small>{new Date(lead.createdAt).toLocaleString()} · {lead.deliveryStatus.replaceAll("_", " ")}</small></div></li>)}</ul>}</section>
+          </div>}
 
           {editorSection === "settings" && <div className="editor-control-form editor-control-actions"><p>Use the same tour and navigation controls without leaving the editor.</p><button type="button" onClick={openSettings}><Icon name="settings" /><span><strong>Viewer settings</strong><small>Accent, motion, and scene ribbon</small></span><Icon name="chevronRight" /></button><button type="button" disabled={!selectedScene} onClick={setOpeningView}><Icon name="eye" /><span><strong>Set Initial View</strong><small>Use the current camera position</small></span><Icon name="chevronRight" /></button><button type="button" disabled={!selectedScene || (selectedScene.kind ?? "panorama") !== "panorama"} onClick={setNorth}><Icon name="compass" /><span><strong>Set north point</strong><small>Align the compass to this view</small></span><Icon name="chevronRight" /></button></div>}
 
-          {editorSection === "team" && <div className="editor-control-form editor-team-panel"><p>Tour access follows the current Business Center account.</p><article><span>{usesSso ? (session.principal?.name || "A").slice(0, 1).toUpperCase() : "A"}</span><div><strong>{usesSso ? session.principal?.name || "Business Center" : "Avirasphere Studio"}</strong><small>{usesSso ? "Account member" : "Private access"}</small></div><i>Active</i></article><button type="button" disabled={tour.scenes.length === 0} onClick={() => { if (tour.status === "published" && !tour.hasUnpublishedChanges) { setShareUnbranded(false); setShareOpen(true); } else { setPublishMenuOpen(true); setAppMessage("Publish the latest revision before sharing with the team."); } }}><Icon name="share" /> Share tour</button></div>}
+          {editorSection === "team" && <div className="editor-control-form editor-team-panel"><p>Tour access follows the current Business Center account.</p><article><span>{usesSso ? (session.principal?.name || brandInitials()).slice(0, 1).toUpperCase() : brandInitials().slice(0, 1)}</span><div><strong>{usesSso ? session.principal?.name || "Business Center" : studioBrand.fullName}</strong><small>{usesSso ? "Account member" : "Private access"}</small></div><i>Active</i></article><button type="button" disabled={tour.scenes.length === 0} onClick={() => { if (tour.status === "published" && !tour.hasUnpublishedChanges) { setShareUnbranded(false); setShareOpen(true); } else { setPublishMenuOpen(true); setAppMessage("Publish the latest revision before sharing with the team."); } }}><Icon name="share" /> Share tour</button></div>}
 
           {editorSection === "ai" && <div className="editor-control-form editor-control-status"><span><Icon name="car" /></span><h3>AI Spin Centering</h3><p>{selectedScene?.kind === "spin" ? "Use the current spin position as the centered opening view." : "Select a vehicle or product spin scene to enable centering."}</p><button type="button" disabled={selectedScene?.kind !== "spin"} onClick={setOpeningView}><Icon name="check" /> Use current view as center</button></div>}
 

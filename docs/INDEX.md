@@ -8,16 +8,16 @@ This is the canonical index for the implementation workspace. It complements the
 
 | Route | Surface | Primary actions | Production mutation |
 | --- | --- | --- | --- |
-| `/` | Studio dashboard | review project metrics; choose among five creation formats; search, filter, sort, view, edit, share, clone, or archive tours | Authenticated create/clone/archive through the VPS media API |
+| `/` | Studio dashboard | review real metrics; create, search, filter, sort, collect, share, clone, archive, or restore tours | Account-scoped tour, collection, archive, and restore mutations |
 | `/studio/{tourId}` | Tour Studio | add/reorder/rename panoramas, car spins, and images; set views and north points; add link/infospots; configure, preview, host, and publish to Google | Authenticated draft saves, hosted revisions, and explicitly confirmed Google publication |
 | `/tour/{tourId}?preview=1` | Draft preview | test the current scene order, camera, hotspots, and viewer settings | None |
-| `/tour/{tourId}` | Public tour viewer | navigate scenes and hotspots; enter fullscreen; open sharing | None; reads active immutable revision |
-| `/tour/{tourId}?embed=1` | Website viewer | embedded scene and hotspot interaction | None; reads active immutable revision |
+| `/tour/{tourId}` | Public tour viewer | navigate scenes/hotspots, enter fullscreen, share, and submit an enabled lead form | One session view event and optional durable lead; reads active immutable revision |
+| `/tour/{tourId}?embed=1` | Website viewer | embedded scene/hotspot interaction and optional lead form | One session view event and optional durable lead; reads active immutable revision |
 | `/pano/{panoramaId}` | Legacy public panorama | preserve previously issued one-scene links | None |
 
 The Vite/Nginx history fallback serves all UI paths. Media upload, draft editing, cloning, archiving, hosted publication, Google OAuth, and Google Street View publication are explicit authenticated actions against the separate media API.
 
-The staging stack is defined in `deploy/` and served at `https://dealer-studio.2-24-84-30.sslip.io/`. Nginx provides SPA fallback, immutable hashed-asset caching, CSP, HSTS, capability denial, and no-store HTML. Dashboard and editor routes permit only `crm.avirasphere.com` as their Business Center frame ancestor; public `/tour/{id}?embed=1` and legacy `/pano/{id}?embed=1` use the broader public embed policy. Traefik routes `/api/v1/auth*`, `/api/v1/media*`, and `/media/*` to the persistent media service.
+The production stack is defined in `deploy/` and served at `https://studio.avirasphere.com/` by default. Domain, branding, storage paths, and command-center integrations are environment-configurable for client forks. Nginx provides SPA fallback, immutable hashed-asset caching, CSP, HSTS, capability denial, and no-store HTML. Dashboard/editor routes use the Business Center frame policy; public viewer embed routes use the broader public embed policy. Traefik routes `/api/v1/auth*`, `/api/v1/media*`, and `/media/*` to the persistent media service.
 
 ## VPS tour API route sitemap
 
@@ -27,15 +27,21 @@ The staging stack is defined in `deploy/` and served at `https://dealer-studio.2
 | `GET /api/v1/auth/login` | begin an account-bound Authorization Code + PKCE login | Short-lived signed transaction cookie |
 | `GET /api/v1/auth/callback` | verify state, nonce, issuer, audience, signature, and account claim | Signed HttpOnly Studio session |
 | `POST /api/v1/auth/logout` | clear the Studio session | Session removal |
-| `GET /api/v1/media/tours` | list card-safe tour summaries and scenes | None |
+| `GET /api/v1/media/tours?includeArchived=1` | list account-owned active and optional archived tour records | None |
 | `POST /api/v1/media/tours` | create an authenticated tour draft | Draft create |
 | `GET /api/v1/media/tours/:tourId` | read the current tour draft | None |
 | `PATCH /api/v1/media/tours/:tourId` | save title, scene order, views, north points, hotspots, and viewer settings | Authenticated draft mutation |
 | `DELETE /api/v1/media/tours/:tourId` | archive the dashboard record without erasing source/revision files | Authenticated recoverable archive |
+| `POST /api/v1/media/tours/:tourId/restore` | restore an account-owned tour from the Recycle Bin | Authenticated archive reversal |
 | `POST /api/v1/media/tours/:tourId/scenes` | validate, preserve, derive, and append a stitched panorama, MP4/MOV car spin, or flat JPEG/PNG image | Authenticated scene create |
 | `POST /api/v1/media/tours/:tourId/publish` | validate links and write a new immutable active revision | Authenticated immutable revision create |
 | `GET /api/v1/media/tours/:tourId/public` | read only the active published revision | None |
 | `POST /api/v1/media/tours/:tourId/clone` | create a draft clone using preserved immutable scene assets | Authenticated draft create |
+| `GET /api/v1/media/analytics` | read aggregate and per-tour public viewer counts | Account-scoped read |
+| `POST /api/v1/media/tours/:tourId/views` | record a published-tour viewer session | Public bounded event mutation |
+| `GET/POST /api/v1/media/tours/:tourId/leads` | list private captured requests or store a public request and optional webhook delivery result | Account-scoped read / public bounded lead create |
+| `GET/POST /api/v1/media/collections` | list or create account-scoped tour collections | Account-scoped read/create |
+| `PATCH/DELETE /api/v1/media/collections/:collectionId` | replace membership/rename or delete the collection only | Account-scoped mutation |
 | `GET /api/v1/media/google/status` | report server configuration, OAuth connection, redirect URI, and scope without exposing credentials | Authenticated read |
 | `POST /api/v1/media/google/oauth/start` | issue a short-lived state-bound Google authorization URL | Authenticated OAuth start |
 | `GET /api/v1/media/google/oauth/callback` | exchange the authorization code and encrypt stored refresh credentials | State-bound OAuth callback |
@@ -117,9 +123,9 @@ Even when those conditions pass, the current publish control remains disabled be
 ## Test index
 
 - `packages/contracts/src/index.test.ts` — queue filtering, publish gates, next actions, strict media-manifest/asset validation, and delivery-fallback selection.
-- `apps/studio/src/App.test.tsx` — dashboard shell, five-format creation picker, CRM session presentation, two-step creation, multi-scene linking/linkback, publishing, share/embed output, and public scene navigation.
+- `apps/studio/src/App.test.tsx` — dashboard shell, formats, CRM session, creation, collections, analytics, Recycle Bin restore, editor controls, Lead Gen, publishing, sharing, and public viewer behavior.
 - `apps/studio/src/components/panoControls.test.ts` — FOV bounds, FOV-aware drag sensitivity, wheel normalization, pinch zoom, damping, and smoothing.
-- `apps/media-api/src/app.test.ts` — OIDC login and tenant isolation, access-key authentication, equirectangular validation, real spin-frame delivery, Google configuration gates, multi-scene draft persistence, stable immutable public revisions, derivative delivery, cloning, archive, and legacy compatibility.
+- `apps/media-api/src/app.test.ts` — OIDC login and tenant isolation, account collections, access-key authentication, media validation, real spin delivery, analytics, leads/webhook delivery, immutable revisions, Google publication, cloning, archive/restore, and legacy compatibility.
 - `packages/local-read-auth/src/index.test.ts` — private file mode, idempotent generation, malformed/different token rejection.
 - `packages/shadow-service/src/index.test.ts` — tenant isolation, bounded search, duplicate identity, freshness/conflict reconciliation, workflow/ingestion pagination, and manifest/inventory consistency.
 - `packages/shadow-persistence/src/index.test.ts` — schema-v2-to-v7 migration/backfill, storage-enforced ledger/media immutability, canonical normalized inventory/evidence projection, categorical ingestion runs, media import conflict protection, immutable identity, observed workflow/sync/missing-item events, idempotency, cursor/replay protection, and close/reopen durability.
@@ -132,6 +138,7 @@ Even when those conditions pass, the current publish control remains disabled be
 ## Documentation index
 
 - [Architecture](architecture.md)
+- [Client import and handoff](client-handoff.md)
 - [Business Center SSO and project setup](business-center-sso.md)
 - [CloudPano Studio behavior map](cloudstudio-map.md)
 - [Avirasphere Studio parity map](cloudpano-parity-spec.md)
@@ -143,6 +150,6 @@ Even when those conditions pass, the current publish control remains disabled be
 - Dykes pilot contract: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/dykes-motors-pilot.md`
 - Application contracts: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/application-contracts.md`
 
-## Generated visual QA artifacts
+## Product screenshots
 
-Browser screenshots are intentionally ignored by Git and written beneath `output/playwright/`. They are local QA evidence, not product assets.
+Current, PII-free production screenshots used by the repository overview are committed beneath `docs/images/`. Transient browser QA artifacts remain outside the product source.

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { studioBrand } from "../config/branding";
 import type { TourRecord } from "../data/mediaApi";
 import { Icon } from "./Icon";
 
@@ -34,7 +35,7 @@ export function TourShareDialog({ tour, initialUnbranded = false, onClose }: Tou
 
         <div className="share-dialog__body">
           <label className="share-toggle">
-            <span><strong>Unbranded link</strong><small>Hide the Avirasphere viewer header for website and listing embeds.</small></span>
+            <span><strong>Unbranded link</strong><small>Hide the {studioBrand.brandName} viewer header for website and listing embeds.</small></span>
             <input type="checkbox" checked={unbranded} onChange={(event) => setUnbranded(event.currentTarget.checked)} />
           </label>
 

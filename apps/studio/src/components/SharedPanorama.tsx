@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
+import { studioBrand } from "../config/branding";
 import { getPanorama, type PanoramaRecord } from "../data/mediaApi";
 import { Icon } from "./Icon";
 import { Panorama360Viewer } from "./Panorama360Viewer";
@@ -38,8 +39,8 @@ export function SharedPanorama({ panoramaId, onBack }: SharedPanoramaProps) {
     <main className="shared-pano" data-embed={embed || undefined} style={{ "--tour-accent": tour.accent } as CSSProperties}>
       {!embed && (
         <header className="shared-pano__header">
-          <div><span className="brand-mark"><span /></span><div><strong>AVIRASPHERE</strong><small>Inventory 360</small></div></div>
-          <button type="button" className="button button--quiet" onClick={onBack}>Dealer Studio</button>
+          <div>{studioBrand.logoUrl ? <img className="brand-mark__logo" src={studioBrand.logoUrl} alt="" /> : <span className="brand-mark"><span /></span>}<div><strong>{studioBrand.wordmark}</strong><small>{studioBrand.productName}</small></div></div>
+          <button type="button" className="button button--quiet" onClick={onBack}>{studioBrand.productName}</button>
         </header>
       )}
       <section className="shared-pano__viewer">

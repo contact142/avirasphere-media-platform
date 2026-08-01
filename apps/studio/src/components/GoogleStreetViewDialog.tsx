@@ -126,7 +126,7 @@ export function GoogleStreetViewDialog({ tour, uploadKey, onTourChange, onClose 
           <div className="google-connect">
             <span className="google-connect__icon"><Icon name="panorama" /></span>
             <h3>Connect the publishing account</h3>
-            <p>Sign in to the Google account that should own these Street View photos. Avirasphere stores the refresh token encrypted on the VPS.</p>
+            <p>Sign in to the Google account that should own these Street View photos. The Studio stores the refresh token encrypted on the server.</p>
             <button type="button" className="google-primary" disabled={Boolean(busy)} onClick={() => void connect()}>{busy === "connect" ? <><span className="spinner" /> Opening Google…</> : <>Connect Google account <Icon name="external" /></>}</button>
           </div>
         ) : (

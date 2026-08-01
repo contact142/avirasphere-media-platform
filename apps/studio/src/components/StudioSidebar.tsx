@@ -1,3 +1,4 @@
+import { studioBrand } from "../config/branding";
 import type { StudioSession } from "../data/mediaApi";
 import { Icon, type IconName } from "./Icon";
 import type { StudioControlId } from "./StudioControlDialog";
@@ -30,7 +31,7 @@ const settingsControls: readonly SidebarControl[] = [
 ] as const;
 
 export function StudioSidebar({ session, usesSso, gettingStartedProgress, onOpenControl, onOpenAccess }: StudioSidebarProps) {
-  const accountName = usesSso ? session.principal?.name || "Business Center" : "Avirasphere account";
+  const accountName = usesSso ? session.principal?.name || "Business Center" : `${studioBrand.brandName} account`;
 
   const controlButton = (item: SidebarControl) => (
     <button type="button" key={item.id} onClick={() => onOpenControl(item.id)}><Icon name={item.icon} /><span>{item.label}</span>{item.badge && <i>NEW</i>}</button>
@@ -38,7 +39,7 @@ export function StudioSidebar({ session, usesSso, gettingStartedProgress, onOpen
 
   return (
     <aside className="studio-sidebar" aria-label="Studio sidebar">
-      <a className="studio-brand studio-sidebar__brand" href="/" aria-label="Avirasphere Studio home"><span className="studio-brand__symbol"><span /></span><span><strong>AVIRASPHERE</strong><small>360 Studio</small></span></a>
+      <a className="studio-brand studio-sidebar__brand" href="/" aria-label={`${studioBrand.fullName} home`}>{studioBrand.logoUrl ? <img className="studio-brand__logo" src={studioBrand.logoUrl} alt="" /> : <span className="studio-brand__symbol"><span /></span>}<span><strong>{studioBrand.wordmark}</strong><small>{studioBrand.productName}</small></span></a>
 
       <nav className="studio-sidebar__nav" aria-label="Studio navigation">
         <small>Studio</small>

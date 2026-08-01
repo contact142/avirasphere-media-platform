@@ -9,6 +9,8 @@ const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET ?? "";
 const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY ?? "";
 const googleRedirectUri = process.env.GOOGLE_REDIRECT_URI ?? "";
+const leadWebhookUrl = process.env.LEAD_WEBHOOK_URL?.trim() ?? "";
+const leadWebhookSecret = process.env.LEAD_WEBHOOK_SECRET ?? "";
 const oidcIssuer = process.env.STUDIO_OIDC_ISSUER?.trim() ?? "";
 const oidcClientId = process.env.STUDIO_OIDC_CLIENT_ID?.trim() ?? "";
 const oidcClientSecret = process.env.STUDIO_OIDC_CLIENT_SECRET?.trim() ?? "";
@@ -64,6 +66,8 @@ const server = createMediaServer({
   googleClientSecret,
   googleMapsApiKey,
   googleRedirectUri,
+  ...(leadWebhookUrl ? { leadWebhookUrl } : {}),
+  ...(leadWebhookSecret ? { leadWebhookSecret } : {}),
   ...(legacyAccountId ? { legacyAccountId } : {}),
   ...(oidcRequested ? {
     oidc: {

@@ -194,14 +194,31 @@ describe("panorama media API", () => {
     });
     expect(created.status).toBe(201);
     const aliceTour = await created.json() as TourRecord;
+    const collectionCreated = await fetch(`${origin}/api/v1/media/collections`, {
+      method: "POST",
+      headers: { cookie: accountACookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Alice client work" }),
+    });
+    expect(collectionCreated.status).toBe(201);
+    const aliceCollection = await collectionCreated.json() as { id: string; name: string; tourIds: string[] };
+    const collectionUpdated = await fetch(`${origin}/api/v1/media/collections/${aliceCollection.id}`, {
+      method: "PATCH",
+      headers: { cookie: accountACookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ name: aliceCollection.name, tourIds: [aliceTour.id] }),
+    });
+    expect(collectionUpdated.status).toBe(200);
 
     const accountBCookie = await signIn("account-b");
     const accountBList = await fetch(`${origin}/api/v1/media/tours`, { headers: { cookie: accountBCookie } });
     expect((await accountBList.json() as { items: TourRecord[] }).items).toEqual([]);
+    const accountBCollections = await fetch(`${origin}/api/v1/media/collections`, { headers: { cookie: accountBCookie } });
+    expect((await accountBCollections.json() as { items: unknown[] }).items).toEqual([]);
     const crossAccountRead = await fetch(`${origin}/api/v1/media/tours/${aliceTour.id}`, { headers: { cookie: accountBCookie } });
     expect(crossAccountRead.status).toBe(404);
     const accountAList = await fetch(`${origin}/api/v1/media/tours`, { headers: { cookie: accountACookie } });
     expect((await accountAList.json() as { items: TourRecord[] }).items).toMatchObject([{ id: aliceTour.id, title: "Alice showroom" }]);
+    const accountACollections = await fetch(`${origin}/api/v1/media/collections`, { headers: { cookie: accountACookie } });
+    expect((await accountACollections.json() as { items: unknown[] }).items).toContainEqual(expect.objectContaining({ name: "Alice client work", tourIds: [aliceTour.id] }));
     expect(checkedAccountIds).toEqual(["account-a", "account-b"]);
     expect(marketplaceTokenRequests).toBe(1);
   });
@@ -463,6 +480,73 @@ describe("panorama media API", () => {
     const archived = await fetch(`${origin}/api/v1/media/tours/${tour.id}`, { method: "DELETE", headers: { authorization: `Bearer ${uploadKey}` } });
     expect(archived.status).toBe(204);
     expect((await (await fetch(`${origin}/api/v1/media/tours`)).json() as { items: TourRecord[] }).items.some((item) => item.id === tour.id)).toBe(false);
+    const recycleBin = await fetch(`${origin}/api/v1/media/tours?includeArchived=1`);
+    expect((await recycleBin.json() as { items: TourRecord[] }).items).toContainEqual(expect.objectContaining({ id: tour.id, archivedAt: expect.any(String) }));
+
+    const restoredResponse = await fetch(`${origin}/api/v1/media/tours/${tour.id}/restore`, { method: "POST", headers: { authorization: `Bearer ${uploadKey}` } });
+    expect(restoredResponse.status, await restoredResponse.clone().text()).toBe(200);
+    expect(await restoredResponse.json()).toMatchObject({ id: tour.id, archivedAt: null });
+    expect((await (await fetch(`${origin}/api/v1/media/tours`)).json() as { items: TourRecord[] }).items.some((item) => item.id === tour.id)).toBe(true);
+  });
+
+  it("records public views and captures leads through the optional command-center webhook", async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const webhookRequests: Array<{ authorization: string; body: Record<string, unknown> }> = [];
+    const outboundFetch: typeof fetch = async (_input, init) => {
+      webhookRequests.push({
+        authorization: new Headers(init?.headers).get("authorization") ?? "",
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      return Response.json({ accepted: true });
+    };
+    serverOptions = {
+      ...serverOptions,
+      publicOrigin: "http://placeholder",
+      leadWebhookUrl: "https://command-center.example/hooks/tour-leads",
+      leadWebhookSecret: "webhook-secret",
+      outboundFetch,
+    };
+    await startTestServer(serverOptions);
+
+    const created = await fetch(`${origin}/api/v1/media/tours`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${uploadKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Lead-ready showroom", stockNumber: "LEAD-1" }),
+    });
+    let tour = await created.json() as TourRecord;
+    const uploaded = await fetch(`${origin}/api/v1/media/tours/${tour.id}/scenes`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${uploadKey}`, "content-type": "image/jpeg", "x-original-filename": "showroom.jpg", "x-scene-kind": "panorama" },
+      body: await jpeg(2048, 1024),
+    });
+    tour = await uploaded.json() as TourRecord;
+    const configured = await fetch(`${origin}/api/v1/media/tours/${tour.id}`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${uploadKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ leadCapture: { enabled: true, destinationEmail: "sales@example.com", message: "Ask us about this space.", buttonLabel: "Request a walkthrough" } }),
+    });
+    expect(configured.status).toBe(200);
+    expect((await configured.json() as TourRecord).leadCapture).toMatchObject({ enabled: true, destinationEmail: "sales@example.com" });
+    expect((await fetch(`${origin}/api/v1/media/tours/${tour.id}/publish`, { method: "POST", headers: { authorization: `Bearer ${uploadKey}` } })).status).toBe(201);
+
+    expect((await fetch(`${origin}/api/v1/media/tours/${tour.id}/views`, { method: "POST" })).status).toBe(204);
+    expect((await fetch(`${origin}/api/v1/media/tours/${tour.id}/views`, { method: "POST" })).status).toBe(204);
+    expect(await (await fetch(`${origin}/api/v1/media/analytics`)).json()).toMatchObject({ totalViews: 2, viewsThisMonth: 2, byTour: { [tour.id]: { totalViews: 2, viewsThisMonth: 2 } } });
+
+    const publicTour = await (await fetch(`${origin}/api/v1/media/tours/${tour.id}/public`)).json() as TourRecord;
+    expect(publicTour.leadCapture).toEqual({ enabled: true, message: "Ask us about this space.", buttonLabel: "Request a walkthrough" });
+    expect(publicTour.leadCapture.destinationEmail).toBeUndefined();
+    const submitted = await fetch(`${origin}/api/v1/media/tours/${tour.id}/leads`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Taylor Client", email: "taylor@example.com", phone: "555-0101", message: "Please call tomorrow." }),
+    });
+    expect(submitted.status).toBe(201);
+    expect(await submitted.json()).toMatchObject({ deliveryStatus: "delivered" });
+    expect(webhookRequests).toHaveLength(1);
+    expect(webhookRequests[0]).toMatchObject({ authorization: "Bearer webhook-secret", body: { event: "tour.lead.created", destinationEmail: "sales@example.com" } });
+    const leads = await fetch(`${origin}/api/v1/media/tours/${tour.id}/leads`, { headers: { authorization: `Bearer ${uploadKey}` } });
+    expect((await leads.json() as { items: unknown[] }).items).toContainEqual(expect.objectContaining({ name: "Taylor Client", email: "taylor@example.com", deliveryStatus: "delivered" }));
   });
 
   it("requires upload authentication", async () => {

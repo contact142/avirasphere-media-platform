@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { studioBrand } from "../config/branding";
 import type { TourSceneKind } from "../data/mediaApi";
 import { Icon, type IconName } from "./Icon";
 
@@ -82,7 +83,7 @@ export function CreateExperienceDialog({ onChoose, onClose }: CreateExperienceDi
       <section className="create-experience-dialog" role="dialog" aria-modal="true" aria-labelledby="create-experience-title" aria-describedby="create-experience-description">
         <button type="button" className="round-button create-experience-dialog__close" aria-label="Close creation menu" onClick={onClose}><Icon name="close" /></button>
         <header>
-          <span className="create-experience-dialog__eyebrow"><Icon name="spark" /> Avirasphere Studio</span>
+          <span className="create-experience-dialog__eyebrow"><Icon name="spark" /> {studioBrand.fullName}</span>
           <h2 id="create-experience-title">What will you create today?</h2>
           <p id="create-experience-description">Pick a format to get started — you can switch anytime.</p>
         </header>

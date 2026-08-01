@@ -63,7 +63,7 @@ Leave the product's Logout URL blank until a Vendasta back-channel logout webhoo
 
 Vendasta documents the custom-product access choices and the `<accountId>` replacement value in [Create and manage custom products](https://docs.vendasta.com/marketplace/products/create-manage-custom-products/). Preserve the `accountId` and return path in any generated launch URL.
 
-The production Studio response permits framing only by `https://crm.avirasphere.com`. If the white-label Business Center hostname changes, update `deploy/business-center-headers.conf` before rollout. Hosting Studio at `studio.avirasphere.com` also keeps the CRM and Studio on the same registrable site; the API still emits secure embedded-session cookies for the staging domain.
+The default production Studio response permits framing only by `https://crm.avirasphere.com`. A white-label deployment must update `deploy/business-center-headers.conf` for the client’s command-center hostname before rollout. Hosting Studio and the command center on the same registrable site simplifies embedded sessions; the API still validates the exact `STUDIO_PUBLIC_ORIGIN` and emits secure embedded-session cookies.
 
 ## 3. Create the Business Center project
 

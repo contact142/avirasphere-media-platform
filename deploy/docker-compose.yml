@@ -3,7 +3,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    container_name: avirasphere-dealer-studio
+      args:
+        VITE_STUDIO_BRAND_NAME: ${VITE_STUDIO_BRAND_NAME:-Avirasphere}
+        VITE_STUDIO_PRODUCT_NAME: ${VITE_STUDIO_PRODUCT_NAME:-360 Studio}
+        VITE_STUDIO_LOGO_URL: ${VITE_STUDIO_LOGO_URL:-}
+        VITE_STUDIO_COMMAND_CENTER_URL: ${VITE_STUDIO_COMMAND_CENTER_URL:-https://crm.avirasphere.com}
+        VITE_STUDIO_MARKETING_BANNER_URL: ${VITE_STUDIO_MARKETING_BANNER_URL:-/marketing/avirasphere-360-studio-banner.png}
+        VITE_STUDIO_SALES_SHEET_URL: ${VITE_STUDIO_SALES_SHEET_URL:-/marketing/Avirasphere-360-Studio-Sales-Sheet.pdf}
+    container_name: ${STUDIO_CONTAINER_NAME:-avirasphere-dealer-studio}
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -14,7 +21,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.avirasphere-dealer-studio.entrypoints=websecure
-      - traefik.http.routers.avirasphere-dealer-studio.rule=Host(`studio.avirasphere.com`) || Host(`dealer-studio.2-24-84-30.sslip.io`)
+      - traefik.http.routers.avirasphere-dealer-studio.rule=Host(`${STUDIO_HOST:-studio.avirasphere.com}`) || Host(`${STUDIO_ALT_HOST:-dealer-studio.2-24-84-30.sslip.io}`)
       - traefik.http.routers.avirasphere-dealer-studio.tls.certresolver=letsencrypt
       - traefik.http.services.avirasphere-dealer-studio.loadbalancer.server.port=80
 
@@ -22,7 +29,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/media-api.Dockerfile
-    container_name: avirasphere-media-api
+    container_name: ${MEDIA_API_CONTAINER_NAME:-avirasphere-media-api}
     restart: unless-stopped
     read_only: true
     user: "1000:1000"
@@ -30,7 +37,7 @@ services:
       PORT: "8080"
       MEDIA_DATA_DIR: /data
       MEDIA_UPLOAD_KEY: ${MEDIA_UPLOAD_KEY:-}
-      PUBLIC_ORIGIN: https://studio.avirasphere.com
+      PUBLIC_ORIGIN: ${STUDIO_PUBLIC_ORIGIN:-https://studio.avirasphere.com}
       STUDIO_OIDC_ISSUER: ${STUDIO_OIDC_ISSUER:-}
       STUDIO_OIDC_CLIENT_ID: ${STUDIO_OIDC_CLIENT_ID:-}
       STUDIO_OIDC_CLIENT_SECRET: ${STUDIO_OIDC_CLIENT_SECRET:-}
@@ -46,13 +53,15 @@ services:
       STUDIO_OIDC_SCOPES: ${STUDIO_OIDC_SCOPES:-openid profile}
       STUDIO_OIDC_REDIRECT_URI: ${STUDIO_OIDC_REDIRECT_URI:-}
       STUDIO_LEGACY_ACCOUNT_ID: ${STUDIO_LEGACY_ACCOUNT_ID:-}
+      LEAD_WEBHOOK_URL: ${LEAD_WEBHOOK_URL:-}
+      LEAD_WEBHOOK_SECRET: ${LEAD_WEBHOOK_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://studio.avirasphere.com/api/v1/media/google/oauth/callback}
     volumes:
-      - /opt/avirasphere-media-data:/data
-      - /opt/avirasphere-media-platform/deploy/secrets/vendasta-marketplace-private.pem:/run/secrets/vendasta-marketplace-private.pem:ro
+      - ${MEDIA_DATA_PATH:-/opt/avirasphere-media-data}:/data
+      - ${MARKETPLACE_PRIVATE_KEY_HOST_PATH:-/opt/avirasphere-media-platform/deploy/secrets/vendasta-marketplace-private.pem}:/run/secrets/vendasta-marketplace-private.pem:ro
     tmpfs:
       - /tmp
     security_opt:
@@ -60,7 +69,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.avirasphere-media-api.entrypoints=websecure
-      - traefik.http.routers.avirasphere-media-api.rule=(Host(`studio.avirasphere.com`) || Host(`dealer-studio.2-24-84-30.sslip.io`)) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/api/v1/auth`) || PathPrefix(`/media/`))
+      - traefik.http.routers.avirasphere-media-api.rule=(Host(`${STUDIO_HOST:-studio.avirasphere.com}`) || Host(`${STUDIO_ALT_HOST:-dealer-studio.2-24-84-30.sslip.io}`)) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/api/v1/auth`) || PathPrefix(`/media/`))
       - traefik.http.routers.avirasphere-media-api.priority=100
       - traefik.http.routers.avirasphere-media-api.tls.certresolver=letsencrypt
       - traefik.http.services.avirasphere-media-api.loadbalancer.server.port=8080

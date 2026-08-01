@@ -97,6 +97,38 @@ export interface GooglePublication {
   readonly errorCode?: string;
 }
 
+export interface TourLeadCapture {
+  readonly enabled: boolean;
+  readonly destinationEmail?: string;
+  readonly message: string;
+  readonly buttonLabel: string;
+}
+
+export interface TourLeadRecord {
+  readonly id: string;
+  readonly tourId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly phone: string;
+  readonly message: string;
+  readonly createdAt: string;
+  readonly deliveryStatus: "stored" | "delivered" | "delivery_failed";
+}
+
+export interface StudioAnalytics {
+  readonly totalViews: number;
+  readonly viewsThisMonth: number;
+  readonly byTour: Readonly<Record<string, { readonly totalViews: number; readonly viewsThisMonth: number }>>;
+}
+
+export interface TourCollection {
+  readonly id: string;
+  readonly name: string;
+  readonly tourIds: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface TourRecord {
   readonly id: string;
   readonly title: string;
@@ -115,12 +147,14 @@ export interface TourRecord {
   readonly shareUrl: string;
   readonly embedUrl: string;
   readonly scenes: readonly TourScene[];
+  readonly archivedAt: string | null;
+  readonly leadCapture: TourLeadCapture;
   readonly googlePublication?: GooglePublication;
   readonly legacy?: boolean;
   readonly revisionId?: string;
 }
 
-interface StoredTour extends Omit<TourRecord, "status" | "coverUrl" | "scenes" | "legacy" | "revisionId"> {
+interface StoredTour extends Omit<TourRecord, "status" | "coverUrl" | "scenes" | "legacy" | "revisionId" | "archivedAt"> {
   readonly accountId?: string;
   readonly activeRevisionId: string | null;
   readonly archivedAt?: string;
@@ -134,6 +168,11 @@ export interface TourConfig {
 }
 
 const DEFAULT_TOUR_CONFIG: TourConfig = { accent: "#1769ff", autoRotate: false, hotspots: [] };
+const DEFAULT_LEAD_CAPTURE: TourLeadCapture = {
+  enabled: false,
+  message: "To receive more information, enter your details below.",
+  buttonLabel: "Request Information",
+};
 
 export interface PanoramaRecord {
   readonly id: string;
@@ -167,6 +206,8 @@ export interface MediaServerOptions {
   readonly googleClientSecret?: string;
   readonly googleMapsApiKey?: string;
   readonly googleRedirectUri?: string;
+  readonly leadWebhookUrl?: string;
+  readonly leadWebhookSecret?: string;
   readonly outboundFetch?: typeof fetch;
   readonly spinProcessor?: SpinProcessor;
 }
@@ -468,7 +509,8 @@ async function listRecords(dataDir: string, inventoryItemId: string | null): Pro
     .map(publicRecord);
 }
 
-function publicTour(record: StoredTour): TourRecord {
+function publicTour(record: StoredTour, includePrivateSettings = true): TourRecord {
+  const leadCapture = record.leadCapture ?? DEFAULT_LEAD_CAPTURE;
   return {
     id: record.id,
     title: record.title,
@@ -487,6 +529,10 @@ function publicTour(record: StoredTour): TourRecord {
     shareUrl: record.shareUrl,
     embedUrl: record.embedUrl,
     scenes: record.scenes.map(publicScene),
+    archivedAt: record.archivedAt ?? null,
+    leadCapture: includePrivateSettings
+      ? leadCapture
+      : { enabled: leadCapture.enabled, message: leadCapture.message, buttonLabel: leadCapture.buttonLabel },
     ...(record.googlePublication ? { googlePublication: record.googlePublication } : {}),
   };
 }
@@ -531,15 +577,17 @@ function legacyTour(record: StoredPanorama, origin: string): TourRecord {
     shareUrl: `${origin}/tour/${record.id}`,
     embedUrl: `${origin}/tour/${record.id}?embed=1`,
     scenes: [scene],
+    archivedAt: null,
+    leadCapture: DEFAULT_LEAD_CAPTURE,
     legacy: true,
   };
 }
 
-async function readTour(dataDir: string, id: string): Promise<StoredTour> {
+async function readTour(dataDir: string, id: string, includeArchived = false): Promise<StoredTour> {
   if (!UUID_PATTERN.test(id)) throw new HttpError(404, "not_found", "Tour not found.");
   try {
     const tour = JSON.parse(await readFile(join(dataDir, "tours", `${id}.json`), "utf8")) as StoredTour;
-    if (tour.archivedAt) throw new Error("archived");
+    if (tour.archivedAt && !includeArchived) throw new Error("archived");
     return tour;
   } catch {
     throw new HttpError(404, "not_found", "Tour not found.");
@@ -554,7 +602,7 @@ async function writeTour(dataDir: string, tour: StoredTour): Promise<void> {
   await rename(temporary, join(toursDir, `${tour.id}.json`));
 }
 
-async function listStoredTours(dataDir: string): Promise<StoredTour[]> {
+async function listStoredTours(dataDir: string, includeArchived = false): Promise<StoredTour[]> {
   const toursDir = join(dataDir, "tours");
   await mkdir(toursDir, { recursive: true, mode: 0o700 });
   const names = (await readdir(toursDir)).filter((name) => name.endsWith(".json"));
@@ -565,24 +613,137 @@ async function listStoredTours(dataDir: string): Promise<StoredTour[]> {
       return null;
     }
   }));
-  return tours.filter((tour): tour is StoredTour => tour !== null && !tour.archivedAt);
+  return tours.filter((tour): tour is StoredTour => tour !== null && (includeArchived || !tour.archivedAt));
 }
 
-async function listTours(options: MediaServerOptions, authorization?: StudioAuthorization): Promise<TourRecord[]> {
+async function listTours(options: MediaServerOptions, authorization?: StudioAuthorization, includeArchived = false): Promise<TourRecord[]> {
   const origin = options.publicOrigin.replace(/\/$/, "");
   const [storedTours, legacyRecords] = await Promise.all([
-    listStoredTours(options.dataDir),
+    listStoredTours(options.dataDir, includeArchived),
     listRecords(options.dataDir, null),
   ]);
   const accountId = authorization?.kind === "session" ? authorization.principal.accountId : null;
   return [
     ...storedTours
       .filter((tour) => !accountId || tourAccountId(tour, options) === accountId)
-      .map(publicTour),
+      .map((tour) => publicTour(tour)),
     ...legacyRecords
       .filter(() => !accountId || options.legacyAccountId === accountId)
       .map((record) => legacyTour(record as StoredPanorama, origin)),
   ].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+}
+
+const collectionQueues = new Map<string, Promise<unknown>>();
+
+function collectionScope(authorization?: StudioAuthorization): string {
+  if (!authorization || authorization.kind === "access-key") return "local";
+  return createHash("sha256").update(authorization.principal.accountId).digest("hex").slice(0, 32);
+}
+
+function collectionPath(options: MediaServerOptions, authorization?: StudioAuthorization): string {
+  return join(options.dataDir, "collections", `${collectionScope(authorization)}.json`);
+}
+
+async function readCollections(options: MediaServerOptions, authorization?: StudioAuthorization): Promise<TourCollection[]> {
+  try {
+    const parsed = JSON.parse(await readFile(collectionPath(options, authorization), "utf8")) as unknown;
+    if (!Array.isArray(parsed)) throw new Error("invalid collection store");
+    return parsed.filter((value): value is TourCollection => Boolean(
+      value
+      && typeof value === "object"
+      && "id" in value
+      && typeof value.id === "string"
+      && UUID_PATTERN.test(value.id)
+      && "name" in value
+      && typeof value.name === "string"
+      && "tourIds" in value
+      && Array.isArray(value.tourIds)
+      && value.tourIds.every((id: unknown) => typeof id === "string" && UUID_PATTERN.test(id))
+      && "createdAt" in value
+      && typeof value.createdAt === "string"
+      && "updatedAt" in value
+      && typeof value.updatedAt === "string",
+    ));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new HttpError(500, "collections_unavailable", "Tour collections could not be read.");
+  }
+}
+
+async function writeCollections(options: MediaServerOptions, authorization: StudioAuthorization | undefined, collections: readonly TourCollection[]): Promise<void> {
+  const directory = join(options.dataDir, "collections");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = collectionPath(options, authorization);
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify(collections, null, 2), { mode: 0o600, flag: "wx" });
+  await rename(temporary, path);
+}
+
+async function withCollectionLock<T>(options: MediaServerOptions, authorization: StudioAuthorization | undefined, task: () => Promise<T>): Promise<T> {
+  const key = `${options.dataDir}:${collectionScope(authorization)}`;
+  const previous = collectionQueues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  collectionQueues.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (collectionQueues.get(key) === next) collectionQueues.delete(key);
+  }
+}
+
+async function createCollection(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
+  const authorization = requireAuthorization(request, options);
+  const body = objectValue(await readJson(request));
+  const name = cleanText(body.name, "Collection name", 80);
+  const created = await withCollectionLock(options, authorization, async () => {
+    const collections = await readCollections(options, authorization);
+    if (collections.some((collection) => collection.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      throw new HttpError(409, "collection_exists", "A collection with that name already exists.");
+    }
+    const now = new Date().toISOString();
+    const collection: TourCollection = { id: randomUUID(), name, tourIds: [], createdAt: now, updatedAt: now };
+    await writeCollections(options, authorization, [...collections, collection]);
+    return collection;
+  });
+  sendJson(response, 201, created);
+}
+
+async function updateCollection(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, collectionId: string): Promise<void> {
+  const authorization = requireAuthorization(request, options);
+  const body = objectValue(await readJson(request));
+  const tourIds = body.tourIds;
+  if (!Array.isArray(tourIds) || tourIds.length > 500 || tourIds.some((id) => typeof id !== "string" || !UUID_PATTERN.test(id))) {
+    throw new HttpError(400, "invalid_collection", "Collection tour IDs are invalid.");
+  }
+  const uniqueTourIds = [...new Set(tourIds as string[])];
+  for (const tourId of uniqueTourIds) {
+    const tour = await readTour(options.dataDir, tourId);
+    requireTourAccess(tour, authorization, options);
+  }
+  const updated = await withCollectionLock(options, authorization, async () => {
+    const collections = await readCollections(options, authorization);
+    const existing = collections.find((collection) => collection.id === collectionId);
+    if (!existing) throw new HttpError(404, "not_found", "Collection not found.");
+    const name = body.name === undefined ? existing.name : cleanText(body.name, "Collection name", 80);
+    if (collections.some((collection) => collection.id !== collectionId && collection.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      throw new HttpError(409, "collection_exists", "A collection with that name already exists.");
+    }
+    const collection: TourCollection = { ...existing, name, tourIds: uniqueTourIds, updatedAt: new Date().toISOString() };
+    await writeCollections(options, authorization, collections.map((candidate) => candidate.id === collectionId ? collection : candidate));
+    return collection;
+  });
+  sendJson(response, 200, updated);
+}
+
+async function deleteCollection(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, collectionId: string): Promise<void> {
+  const authorization = requireAuthorization(request, options);
+  await withCollectionLock(options, authorization, async () => {
+    const collections = await readCollections(options, authorization);
+    if (!collections.some((collection) => collection.id === collectionId)) throw new HttpError(404, "not_found", "Collection not found.");
+    await writeCollections(options, authorization, collections.filter((collection) => collection.id !== collectionId));
+  });
+  response.writeHead(204, secureHeaders("application/json; charset=utf-8"));
+  response.end();
 }
 
 async function createTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions): Promise<void> {
@@ -615,6 +776,7 @@ async function createTour(request: IncomingMessage, response: ServerResponse, op
     initialSceneId: null,
     shareUrl: `${origin}/tour/${id}`,
     embedUrl: `${origin}/tour/${id}?embed=1`,
+    leadCapture: DEFAULT_LEAD_CAPTURE,
     scenes: [],
   };
   await writeTour(options.dataDir, tour);
@@ -882,6 +1044,32 @@ async function updateTour(request: IncomingMessage, response: ServerResponse, op
   if (typeof autoRotate !== "boolean" || typeof sceneRibbon !== "boolean") {
     throw new HttpError(400, "invalid_tour", "Tour settings are invalid.");
   }
+  const currentLeadCapture = current.leadCapture ?? DEFAULT_LEAD_CAPTURE;
+  let leadCapture = currentLeadCapture;
+  if (body.leadCapture !== undefined) {
+    const input = objectValue(body.leadCapture);
+    const enabled = input.enabled === undefined ? currentLeadCapture.enabled : input.enabled;
+    if (typeof enabled !== "boolean") throw new HttpError(400, "invalid_tour", "Lead capture settings are invalid.");
+    const destinationEmail = input.destinationEmail === undefined
+      ? currentLeadCapture.destinationEmail ?? ""
+      : cleanText(input.destinationEmail, "Lead destination email", 160, false).toLowerCase();
+    if (destinationEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinationEmail)) {
+      throw new HttpError(400, "invalid_tour", "Lead destination email is invalid.");
+    }
+    if (enabled && !destinationEmail) throw new HttpError(400, "invalid_tour", "A lead destination email is required when lead capture is enabled.");
+    const message = input.message === undefined
+      ? currentLeadCapture.message
+      : cleanText(input.message, "Lead capture message", 240);
+    const buttonLabel = input.buttonLabel === undefined
+      ? currentLeadCapture.buttonLabel
+      : cleanText(input.buttonLabel, "Lead capture button label", 60);
+    leadCapture = {
+      enabled,
+      ...(destinationEmail ? { destinationEmail } : {}),
+      message,
+      buttonLabel,
+    };
+  }
   let initialSceneId: string | null;
   if (body.initialSceneId === undefined) initialSceneId = current.initialSceneId;
   else if (body.initialSceneId === null || typeof body.initialSceneId === "string") initialSceneId = body.initialSceneId;
@@ -893,6 +1081,7 @@ async function updateTour(request: IncomingMessage, response: ServerResponse, op
     accent: accent.toLowerCase(),
     autoRotate,
     sceneRibbon,
+    leadCapture,
     initialSceneId,
     scenes,
     updatedAt: new Date().toISOString(),
@@ -924,7 +1113,7 @@ async function publishTour(request: IncomingMessage, response: ServerResponse, o
     updatedAt: publishedAt,
     hasUnpublishedChanges: false,
   };
-  const snapshot: TourRecord = { ...publicTour(next), revisionId };
+  const snapshot: TourRecord = { ...publicTour(next, false), revisionId };
   const revisionDir = join(options.dataDir, "revisions", tour.id);
   await mkdir(revisionDir, { recursive: true, mode: 0o700 });
   await writeFile(join(revisionDir, `${revisionId}.json`), JSON.stringify(snapshot, null, 2), { mode: 0o600, flag: "wx" });
@@ -935,7 +1124,7 @@ async function publishTour(request: IncomingMessage, response: ServerResponse, o
 async function readPublishedTour(options: MediaServerOptions, id: string): Promise<TourRecord> {
   try {
     const tour = await readTour(options.dataDir, id);
-    if (!tour.activeRevisionId) throw new HttpError(404, "not_published", "This tour has not been published yet.");
+    if (!tour.activeRevisionId || tour.archivedAt) throw new HttpError(404, "not_published", "This tour has not been published yet.");
     return JSON.parse(await readFile(join(options.dataDir, "revisions", id, `${tour.activeRevisionId}.json`), "utf8")) as TourRecord;
   } catch (error) {
     if (error instanceof HttpError && error.code === "not_published") throw error;
@@ -980,6 +1169,150 @@ async function archiveTour(request: IncomingMessage, response: ServerResponse, o
   await writeTour(options.dataDir, { ...tour, archivedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
   response.writeHead(204, secureHeaders("application/json; charset=utf-8"));
   response.end();
+}
+
+async function restoreTour(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
+  const authorization = requireAuthorization(request, options);
+  const tour = await readTour(options.dataDir, tourId, true);
+  requireTourAccess(tour, authorization, options);
+  const { archivedAt: _archivedAt, ...activeTour } = tour;
+  const restored: StoredTour = { ...activeTour, updatedAt: new Date().toISOString() };
+  await writeTour(options.dataDir, restored);
+  sendJson(response, 200, publicTour(restored));
+}
+
+interface StoredTourAnalytics {
+  readonly totalViews: number;
+  readonly monthly: Readonly<Record<string, number>>;
+  readonly updatedAt: string;
+}
+
+const analyticsQueues = new Map<string, Promise<void>>();
+
+function analyticsMonth(value = new Date()): string {
+  return value.toISOString().slice(0, 7);
+}
+
+async function readTourAnalytics(dataDir: string, tourId: string): Promise<StoredTourAnalytics> {
+  try {
+    const parsed = JSON.parse(await readFile(join(dataDir, "analytics", `${tourId}.json`), "utf8")) as Partial<StoredTourAnalytics>;
+    const monthly = parsed.monthly && typeof parsed.monthly === "object" ? parsed.monthly : {};
+    return {
+      totalViews: Number.isSafeInteger(parsed.totalViews) && Number(parsed.totalViews) >= 0 ? Number(parsed.totalViews) : 0,
+      monthly,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date(0).toISOString(),
+    };
+  } catch {
+    return { totalViews: 0, monthly: {}, updatedAt: new Date(0).toISOString() };
+  }
+}
+
+async function writeTourAnalytics(dataDir: string, tourId: string, analytics: StoredTourAnalytics): Promise<void> {
+  const analyticsDir = join(dataDir, "analytics");
+  await mkdir(analyticsDir, { recursive: true, mode: 0o700 });
+  const temporary = join(analyticsDir, `.${tourId}.${randomUUID()}.tmp`);
+  await writeFile(temporary, JSON.stringify(analytics, null, 2), { mode: 0o600, flag: "wx" });
+  await rename(temporary, join(analyticsDir, `${tourId}.json`));
+}
+
+async function recordTourView(response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
+  const tour = await readTour(options.dataDir, tourId);
+  if (!tour.activeRevisionId || tour.archivedAt) throw new HttpError(404, "not_published", "This tour is not available for public viewing.");
+  const queueKey = `${options.dataDir}:${tourId}`;
+  const previous = analyticsQueues.get(queueKey) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(async () => {
+    const current = await readTourAnalytics(options.dataDir, tourId);
+    const month = analyticsMonth();
+    await writeTourAnalytics(options.dataDir, tourId, {
+      totalViews: current.totalViews + 1,
+      monthly: { ...current.monthly, [month]: (current.monthly[month] ?? 0) + 1 },
+      updatedAt: new Date().toISOString(),
+    });
+  });
+  analyticsQueues.set(queueKey, next);
+  try {
+    await next;
+  } finally {
+    if (analyticsQueues.get(queueKey) === next) analyticsQueues.delete(queueKey);
+  }
+  response.writeHead(204, secureHeaders("application/json; charset=utf-8"));
+  response.end();
+}
+
+async function studioAnalytics(options: MediaServerOptions, authorization?: StudioAuthorization): Promise<StudioAnalytics> {
+  const tours = await listStoredTours(options.dataDir, true);
+  const accountId = authorization?.kind === "session" ? authorization.principal.accountId : null;
+  const visible = tours.filter((tour) => !accountId || tourAccountId(tour, options) === accountId);
+  const month = analyticsMonth();
+  const entries = await Promise.all(visible.map(async (tour) => {
+    const analytics = await readTourAnalytics(options.dataDir, tour.id);
+    return [tour.id, { totalViews: analytics.totalViews, viewsThisMonth: analytics.monthly[month] ?? 0 }] as const;
+  }));
+  const byTour = Object.fromEntries(entries);
+  return {
+    totalViews: entries.reduce((total, [, analytics]) => total + analytics.totalViews, 0),
+    viewsThisMonth: entries.reduce((total, [, analytics]) => total + analytics.viewsThisMonth, 0),
+    byTour,
+  };
+}
+
+async function submitTourLead(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
+  const tour = await readTour(options.dataDir, tourId);
+  const leadCapture = tour.leadCapture ?? DEFAULT_LEAD_CAPTURE;
+  if (!tour.activeRevisionId || tour.archivedAt || !leadCapture.enabled) {
+    throw new HttpError(404, "lead_capture_unavailable", "Lead capture is not available for this tour.");
+  }
+  const body = objectValue(await readJson(request));
+  const name = cleanText(body.name, "Name", 120);
+  const email = cleanText(body.email, "Email", 160).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "invalid_lead", "Email is invalid.");
+  const phone = cleanText(body.phone, "Phone", 40, false);
+  const message = cleanText(body.message, "Message", 1000, false);
+  const id = randomUUID();
+  const createdAt = new Date().toISOString();
+  let deliveryStatus: TourLeadRecord["deliveryStatus"] = "stored";
+  if (options.leadWebhookUrl) {
+    try {
+      const webhook = await (options.outboundFetch ?? fetch)(options.leadWebhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(options.leadWebhookSecret ? { authorization: `Bearer ${options.leadWebhookSecret}` } : {}),
+        },
+        body: JSON.stringify({
+          event: "tour.lead.created",
+          lead: { id, tourId, name, email, phone, message, createdAt },
+          tour: { id: tour.id, title: tour.title, stockNumber: tour.stockNumber },
+          destinationEmail: leadCapture.destinationEmail ?? "",
+        }),
+      });
+      deliveryStatus = webhook.ok ? "delivered" : "delivery_failed";
+    } catch {
+      deliveryStatus = "delivery_failed";
+    }
+  }
+  const lead: TourLeadRecord = { id, tourId, name, email, phone, message, createdAt, deliveryStatus };
+  const leadDir = join(options.dataDir, "leads", tourId);
+  await mkdir(leadDir, { recursive: true, mode: 0o700 });
+  await writeFile(join(leadDir, `${id}.json`), JSON.stringify(lead, null, 2), { mode: 0o600, flag: "wx" });
+  sendJson(response, 201, { id, createdAt, deliveryStatus });
+}
+
+async function listTourLeads(request: IncomingMessage, response: ServerResponse, options: MediaServerOptions, tourId: string): Promise<void> {
+  const authorization = requireAuthorization(request, options);
+  const tour = await readTour(options.dataDir, tourId);
+  requireTourAccess(tour, authorization, options);
+  const leadDir = join(options.dataDir, "leads", tourId);
+  await mkdir(leadDir, { recursive: true, mode: 0o700 });
+  const names = (await readdir(leadDir)).filter((name) => name.endsWith(".json"));
+  const leads = (await Promise.all(names.map(async (name) => {
+    try {
+      return JSON.parse(await readFile(join(leadDir, name), "utf8")) as TourLeadRecord;
+    } catch {
+      return null;
+    }
+  }))).filter((lead): lead is TourLeadRecord => lead !== null).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  sendJson(response, 200, { items: leads });
 }
 
 function googleRedirectUri(options: MediaServerOptions): string {
@@ -1574,6 +1907,12 @@ export function createMediaServer(options: MediaServerOptions): Server {
   ) {
     throw new Error("OIDC issuer, client ID, account access check or claim, and a 32+ character session secret are required");
   }
+  if (options.leadWebhookUrl) {
+    const webhook = new URL(options.leadWebhookUrl);
+    if (webhook.protocol !== "https:" && webhook.hostname !== "127.0.0.1" && webhook.hostname !== "localhost") {
+      throw new Error("LEAD_WEBHOOK_URL must use HTTPS unless it targets localhost");
+    }
+  }
   return createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", options.publicOrigin);
@@ -1584,11 +1923,34 @@ export function createMediaServer(options: MediaServerOptions): Server {
       }
       if (url.pathname === "/api/v1/media/tours" && request.method === "GET") {
         const authorization = options.oidc ? requireAuthorization(request, options) : undefined;
-        sendJson(response, 200, { items: await listTours(options, authorization) });
+        sendJson(response, 200, { items: await listTours(options, authorization, url.searchParams.get("includeArchived") === "1") });
         return;
       }
       if (url.pathname === "/api/v1/media/tours" && request.method === "POST") {
         await createTour(request, response, options);
+        return;
+      }
+      if (url.pathname === "/api/v1/media/analytics" && request.method === "GET") {
+        const authorization = options.oidc ? requireAuthorization(request, options) : undefined;
+        sendJson(response, 200, await studioAnalytics(options, authorization));
+        return;
+      }
+      if (url.pathname === "/api/v1/media/collections" && request.method === "GET") {
+        const authorization = options.oidc ? requireAuthorization(request, options) : undefined;
+        sendJson(response, 200, { items: await readCollections(options, authorization) });
+        return;
+      }
+      if (url.pathname === "/api/v1/media/collections" && request.method === "POST") {
+        await createCollection(request, response, options);
+        return;
+      }
+      const collectionMatch = url.pathname.match(/^\/api\/v1\/media\/collections\/([a-f0-9-]{36})$/);
+      if (collectionMatch && request.method === "PATCH") {
+        await updateCollection(request, response, options, collectionMatch[1]);
+        return;
+      }
+      if (collectionMatch && request.method === "DELETE") {
+        await deleteCollection(request, response, options, collectionMatch[1]);
         return;
       }
       if (url.pathname === "/api/v1/media/google/status" && request.method === "GET") {
@@ -1629,6 +1991,25 @@ export function createMediaServer(options: MediaServerOptions): Server {
       const cloneMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})\/clone$/);
       if (request.method === "POST" && cloneMatch) {
         await cloneTour(request, response, options, cloneMatch[1]);
+        return;
+      }
+      const restoreMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})\/restore$/);
+      if (request.method === "POST" && restoreMatch) {
+        await restoreTour(request, response, options, restoreMatch[1]);
+        return;
+      }
+      const viewMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})\/views$/);
+      if (request.method === "POST" && viewMatch) {
+        await recordTourView(response, options, viewMatch[1]);
+        return;
+      }
+      const leadsMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})\/leads$/);
+      if (request.method === "POST" && leadsMatch) {
+        await submitTourLead(request, response, options, leadsMatch[1]);
+        return;
+      }
+      if (request.method === "GET" && leadsMatch) {
+        await listTourLeads(request, response, options, leadsMatch[1]);
         return;
       }
       const publicTourMatch = url.pathname.match(/^\/api\/v1\/media\/tours\/([a-f0-9-]{36})\/public$/);

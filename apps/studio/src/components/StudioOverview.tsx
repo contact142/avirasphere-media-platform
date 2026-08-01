@@ -1,10 +1,11 @@
-import type { TourRecord } from "../data/mediaApi";
+import type { StudioAnalytics, TourRecord } from "../data/mediaApi";
 import { experienceOptions, type ExperienceOption } from "./CreateExperienceDialog";
 import { Icon, type IconName } from "./Icon";
 import type { StudioControlId } from "./StudioControlDialog";
 
 interface StudioOverviewProps {
   readonly tours: readonly TourRecord[];
+  readonly analytics: StudioAnalytics;
   readonly onCreate: (option?: ExperienceOption) => void;
   readonly onOpenControl: (control: StudioControlId) => void;
 }
@@ -34,17 +35,16 @@ const launchControls: readonly LaunchControl[] = [
   { id: "demo-tour", label: "Play with a Demo Tour", description: "Explore the editor with a private project.", actionLabel: "Get started →", icon: "video", control: "demo" },
 ] as const;
 
-export function StudioOverview({ tours, onCreate, onOpenControl }: StudioOverviewProps) {
-  const published = tours.filter((tour) => tour.status === "published").length;
+export function StudioOverview({ analytics, onCreate, onOpenControl }: StudioOverviewProps) {
 
   return (
     <>
       <section className="studio-overview" id="overview" aria-label="Studio overview">
         <button type="button" className="overview-card overview-card--reach" onClick={() => onOpenControl("reports")}>
-          <small>Total reach</small><strong>{published}</strong><span>{published === 1 ? "live experience" : "live experiences"}</span><i aria-hidden="true"><b /><b /><b /></i>
+          <small>Total reach</small><strong>{analytics.totalViews.toLocaleString()}</strong><span>{analytics.totalViews === 1 ? "view" : "views"}</span><i aria-hidden="true"><b /><b /><b /></i>
         </button>
         <button type="button" className="overview-card" onClick={() => onOpenControl("reports")}>
-          <small>Views this month</small><strong>—</strong><span>Connect viewer analytics</span>
+          <small>Views this month</small><strong>{analytics.viewsThisMonth.toLocaleString()}</strong><span>from public tour viewers</span>
         </button>
         <button type="button" className="overview-card overview-card--explore" onClick={() => onOpenControl("explore")}>
           <span><Icon name="compass" /></span><strong>Explore Community</strong><small>Public immersive work →</small>

@@ -2,10 +2,10 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Avirasphere 360 Tour API",
-    "version": "0.4.0",
-    "description": "Business Center OIDC sessions, account-scoped mixed-media tour drafts, real vehicle-spin processing, immutable published revisions, and tenant-scoped Google Street View publication."
+    "version": "0.5.0",
+    "description": "Account-scoped mixed-media tour production, collections, immutable published revisions, analytics, lead capture and command-center delivery, plus tenant-scoped Google Street View publication."
   },
-  "servers": [{ "url": "https://dealer-studio.2-24-84-30.sslip.io" }],
+  "servers": [{ "url": "https://studio.avirasphere.com" }],
   "paths": {
     "/api/v1/auth/session": {
       "get": {
@@ -47,6 +47,7 @@
     "/api/v1/media/tours": {
       "get": {
         "summary": "List tour cards",
+        "parameters": [{ "in": "query", "name": "includeArchived", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "Set to 1 to include tours in the Recycle Bin." }],
         "responses": { "200": { "description": "Tour list", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Tour" } } } } } } } }
       },
       "post": {
@@ -121,6 +122,70 @@
         "responses": { "201": { "description": "Cloned draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } } }
       }
     },
+    "/api/v1/media/tours/{tourId}/restore": {
+      "post": {
+        "summary": "Restore a tour from the Recycle Bin",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Restored tour", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Tour not found in this account" } }
+      }
+    },
+    "/api/v1/media/analytics": {
+      "get": {
+        "summary": "Read account-scoped public tour analytics",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "200": { "description": "Aggregate and per-tour view counts", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StudioAnalytics" } } } } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/views": {
+      "post": {
+        "summary": "Record one public viewer session",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "204": { "description": "View recorded" }, "404": { "description": "Published tour not found" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/leads": {
+      "get": {
+        "summary": "List captured leads for an account-owned tour",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Captured leads", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/TourLead" } } } } } } } }
+      },
+      "post": {
+        "summary": "Capture a public viewer request and optionally deliver it to the command center",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name", "email"], "properties": { "name": { "type": "string", "maxLength": 120 }, "email": { "type": "string", "format": "email", "maxLength": 160 }, "phone": { "type": "string", "maxLength": 40 }, "message": { "type": "string", "maxLength": 1000 } } } } } },
+        "responses": { "201": { "description": "Lead stored", "content": { "application/json": { "schema": { "type": "object", "required": ["id", "createdAt", "deliveryStatus"], "properties": { "id": { "type": "string", "format": "uuid" }, "createdAt": { "type": "string", "format": "date-time" }, "deliveryStatus": { "enum": ["stored", "delivered", "delivery_failed"] } } } } } }, "404": { "description": "Lead capture is not enabled on a published tour" } }
+      }
+    },
+    "/api/v1/media/collections": {
+      "get": {
+        "summary": "List account-scoped tour collections",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "200": { "description": "Tour collections", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/TourCollection" } } } } } } } }
+      },
+      "post": {
+        "summary": "Create an account-scoped tour collection",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "maxLength": 80 } } } } } },
+        "responses": { "201": { "description": "Collection created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourCollection" } } } }, "409": { "description": "Collection name already exists" } }
+      }
+    },
+    "/api/v1/media/collections/{collectionId}": {
+      "patch": {
+        "summary": "Rename a collection or replace its ordered tour membership",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/CollectionId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["tourIds"], "properties": { "name": { "type": "string", "maxLength": 80 }, "tourIds": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } },
+        "responses": { "200": { "description": "Collection updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourCollection" } } } }, "404": { "description": "Collection or account-owned tour not found" } }
+      },
+      "delete": {
+        "summary": "Delete a collection without deleting its tours",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/CollectionId" }],
+        "responses": { "204": { "description": "Collection deleted" } }
+      }
+    },
     "/api/v1/media/google/status": {
       "get": {
         "summary": "Read Google Street View configuration and OAuth connection status",
@@ -182,7 +247,10 @@
       "studioSession": { "type": "apiKey", "in": "cookie", "name": "avirasphere_studio_session", "description": "Signed HttpOnly session issued after account-bound CRM OpenID Connect login." },
       "studioAccess": { "type": "http", "scheme": "bearer", "description": "Optional local or emergency Studio access credential." }
     },
-    "parameters": { "TourId": { "in": "path", "name": "tourId", "required": true, "schema": { "type": "string", "format": "uuid" } } },
+    "parameters": {
+      "TourId": { "in": "path", "name": "tourId", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "CollectionId": { "in": "path", "name": "collectionId", "required": true, "schema": { "type": "string", "format": "uuid" } }
+    },
     "schemas": {
       "StudioPrincipal": {
         "type": "object",
@@ -217,12 +285,28 @@
         "properties": { "id": { "type": "string", "format": "uuid" }, "kind": { "enum": ["panorama", "spin", "image"] }, "title": { "type": "string" }, "order": { "type": "integer" }, "createdAt": { "type": "string", "format": "date-time" }, "width": { "type": "integer" }, "height": { "type": "integer" }, "byteSize": { "type": "integer" }, "previewUrl": { "type": "string", "format": "uri" }, "frameUrls": { "type": "array", "items": { "type": "string", "format": "uri" } }, "frameCount": { "type": "integer", "minimum": 12, "maximum": 72 }, "durationSeconds": { "type": "number", "minimum": 2, "maximum": 180 }, "initialView": { "$ref": "#/components/schemas/View" }, "north": { "type": "number" }, "hotspots": { "type": "array", "maxItems": 48, "items": { "$ref": "#/components/schemas/Hotspot" } } }
       },
       "Tour": {
-        "type": "object", "required": ["id", "title", "status", "hasUnpublishedChanges", "accent", "autoRotate", "sceneRibbon", "shareUrl", "embedUrl", "scenes"],
-        "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" }, "stockNumber": { "type": "string" }, "inventoryItemId": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "publishedAt": { "type": ["string", "null"], "format": "date-time" }, "status": { "enum": ["draft", "published"] }, "hasUnpublishedChanges": { "type": "boolean" }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "coverUrl": { "type": ["string", "null"] }, "shareUrl": { "type": "string", "format": "uri" }, "embedUrl": { "type": "string", "format": "uri" }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } }, "revisionId": { "type": "string", "format": "uuid" }, "googlePublication": { "$ref": "#/components/schemas/GooglePublication" } }
+        "type": "object", "required": ["id", "title", "status", "hasUnpublishedChanges", "accent", "autoRotate", "sceneRibbon", "shareUrl", "embedUrl", "scenes", "archivedAt", "leadCapture"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" }, "stockNumber": { "type": "string" }, "inventoryItemId": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "publishedAt": { "type": ["string", "null"], "format": "date-time" }, "status": { "enum": ["draft", "published"] }, "hasUnpublishedChanges": { "type": "boolean" }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "coverUrl": { "type": ["string", "null"] }, "shareUrl": { "type": "string", "format": "uri" }, "embedUrl": { "type": "string", "format": "uri" }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } }, "archivedAt": { "type": ["string", "null"], "format": "date-time" }, "leadCapture": { "$ref": "#/components/schemas/TourLeadCapture" }, "revisionId": { "type": "string", "format": "uuid" }, "googlePublication": { "$ref": "#/components/schemas/GooglePublication" } }
       },
       "TourDraftUpdate": {
-        "type": "object", "required": ["title", "accent", "autoRotate", "sceneRibbon", "initialSceneId", "scenes"],
-        "properties": { "title": { "type": "string", "maxLength": 120 }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } } }
+        "type": "object", "required": ["title", "accent", "autoRotate", "sceneRibbon", "leadCapture", "initialSceneId", "scenes"],
+        "properties": { "title": { "type": "string", "maxLength": 120 }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "leadCapture": { "$ref": "#/components/schemas/TourLeadCapture" }, "initialSceneId": { "type": ["string", "null"] }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } } }
+      },
+      "TourLeadCapture": {
+        "type": "object", "required": ["enabled", "message", "buttonLabel"],
+        "properties": { "enabled": { "type": "boolean" }, "destinationEmail": { "type": "string", "format": "email", "description": "Private; omitted from public revisions." }, "message": { "type": "string", "maxLength": 240 }, "buttonLabel": { "type": "string", "maxLength": 60 } }
+      },
+      "TourLead": {
+        "type": "object", "required": ["id", "tourId", "name", "email", "phone", "message", "createdAt", "deliveryStatus"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "tourId": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "email": { "type": "string", "format": "email" }, "phone": { "type": "string" }, "message": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "deliveryStatus": { "enum": ["stored", "delivered", "delivery_failed"] } }
+      },
+      "StudioAnalytics": {
+        "type": "object", "required": ["totalViews", "viewsThisMonth", "byTour"],
+        "properties": { "totalViews": { "type": "integer", "minimum": 0 }, "viewsThisMonth": { "type": "integer", "minimum": 0 }, "byTour": { "type": "object", "additionalProperties": { "type": "object", "required": ["totalViews", "viewsThisMonth"], "properties": { "totalViews": { "type": "integer", "minimum": 0 }, "viewsThisMonth": { "type": "integer", "minimum": 0 } } } } }
+      },
+      "TourCollection": {
+        "type": "object", "required": ["id", "name", "tourIds", "createdAt", "updatedAt"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string", "maxLength": 80 }, "tourIds": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } }
       },
       "GoogleStatus": {
         "type": "object", "required": ["configured", "connected", "missing", "redirectUri", "scope"],
