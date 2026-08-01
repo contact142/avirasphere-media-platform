@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-01.
 
-This is the canonical index for the implementation workspace. It complements the broader public-site and feature corpus in `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/index`.
+This is the canonical index for the implementation workspace and its retained research, test, deployment, and handoff material.
 
 ## Runtime route sitemap
 
@@ -97,7 +97,7 @@ Dealer Studio exposes an explicit safe refresh. It re-reads and fully validates 
 
 ## Domain and workflow index
 
-The Studio entry point no longer imports the synthetic inventory workflow described below. The retained shadow packages remain isolated research/test infrastructure and are excluded from the production browser bundle. The active panorama-tour contract is documented in [CloudPano Studio behavior map](cloudstudio-map.md).
+The Studio entry point no longer imports the synthetic inventory workflow described below. The retained shadow packages remain isolated research/test infrastructure and are excluded from the production browser bundle. The active panorama-tour contract is documented in [360 Studio behavior map](studio-behavior-map.md).
 
 The canonical inventory state vocabulary is:
 
@@ -140,15 +140,13 @@ Even when those conditions pass, the current publish control remains disabled be
 - [Architecture](architecture.md)
 - [Client import and handoff](client-handoff.md)
 - [Business Center SSO and project setup](business-center-sso.md)
-- [CloudPano Studio behavior map](cloudstudio-map.md)
-- [Avirasphere Studio parity map](cloudpano-parity-spec.md)
+- [360 Studio behavior map](studio-behavior-map.md)
+- [Avirasphere Studio capability matrix](studio-parity-matrix.md)
+- [360 Studio surface audit](studio-surface-audit.md)
 - [Next production slice](next-production-slice.md)
 - [Repository overview](../README.md)
 - [Shared Codex/Claude operating contract](../AGENTS.md)
 - [Generated architecture graph](../graphify-out/GRAPH_REPORT.md) and [interactive graph](../graphify-out/graph.html)
-- Clean-room research index: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/README.md`
-- Dykes pilot contract: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/dykes-motors-pilot.md`
-- Application contracts: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/application-contracts.md`
 
 ## Product visuals
 

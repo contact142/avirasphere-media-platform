@@ -63,7 +63,7 @@ describe("Avirasphere 360 Studio", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders a focused CloudPano-style tour library without the rejected dealer-operation extras", async () => {
+  it("renders a focused tour library without the rejected dealer-operation extras", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [tour()] }));
     render(<App />);
 
@@ -278,7 +278,7 @@ describe("Avirasphere 360 Studio", () => {
     expect(uploadAttempt).toBe(3);
   });
 
-  it("opens the CloudPano-shaped share modal with direct link and iframe embed code", async () => {
+  it("opens the Studio share modal with direct link and iframe embed code", async () => {
     const user = userEvent.setup();
     const published = tour({ status: "published", publishedAt: "2026-07-17T19:00:00.000Z", hasUnpublishedChanges: false });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [published] }));
@@ -325,7 +325,7 @@ describe("Avirasphere 360 Studio", () => {
     expect(update.scenes[1].hotspots).toEqual([expect.objectContaining({ kind: "link", targetSceneId: sceneAId })]);
   });
 
-  it("fast-renames vehicle scenes from the CloudPano-style scene manager", async () => {
+  it("fast-renames vehicle scenes from the Studio scene manager", async () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", `/studio/${tourId}`);
     window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);
@@ -358,7 +358,7 @@ describe("Avirasphere 360 Studio", () => {
     expect(update.scenes.map((candidate) => candidate.title)).toEqual(["Exterior", "Cargo Area"]);
   });
 
-  it("matches the CloudPano editor rail and keeps every primary control interactive", async () => {
+  it("keeps every primary editor-rail control interactive", async () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", `/studio/${tourId}`);
     window.sessionStorage.setItem("avirasphere-studio-access", uploadKey);

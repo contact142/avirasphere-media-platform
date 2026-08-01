@@ -1,0 +1,5 @@
+# Optional Avirasphere production overlay. Client Studio deployments omit this file.
+services:
+  studio:
+    volumes:
+      - ./nginx.redirect.conf:/etc/nginx/conf.d/default.conf:ro

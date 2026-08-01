@@ -130,6 +130,8 @@ The request uses `Authorization: Bearer <LEAD_WEBHOOK_SECRET>` when a secret is 
 
 The included Compose stack assumes an existing Traefik network/router environment. Adapt the labels if the client uses another ingress.
 
+The base stack serves the complete Studio application. Do not include `deploy/docker-compose.redirect.yml` in a client launch; that optional overlay is reserved for retiring the Avirasphere-hosted UI in favor of the company website.
+
 ```bash
 npm ci
 npm run check
@@ -178,4 +180,4 @@ Encrypted Google tokens cannot be decrypted after losing or changing the relevan
 
 ## 8. Deliberate external-service boundaries
 
-The repository does not include CloudPano code or its hosted marketplace, billing, community, AI, floor-plan, referral, or job services. Corresponding UI surfaces are explicit integration/readiness panels. Connect client-owned services through documented APIs and entitlements instead of presenting unavailable services as live.
+The repository does not include third-party source code or hosted marketplace, billing, community, AI, floor-plan, referral, or job services. Corresponding UI surfaces are explicit integration/readiness panels. Connect client-owned services through documented APIs and entitlements instead of presenting unavailable services as live.

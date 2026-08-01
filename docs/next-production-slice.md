@@ -1,6 +1,6 @@
 # Next production slice: Dykes shadow pilot
 
-> Historical research plan: this document describes the retained synthetic inventory/shadow-service work, not the current 360 Studio production handoff. For the active client product, use [Client import and handoff](client-handoff.md) and [CloudPano workflow parity map](cloudpano-parity-spec.md).
+> Historical research plan: this document describes the retained synthetic inventory/shadow-service work, not the current 360 Studio production handoff. For the active client product, use [Client import and handoff](client-handoff.md) and [Avirasphere Studio capability matrix](studio-parity-matrix.md).
 
 ## Outcome
 

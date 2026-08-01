@@ -514,7 +514,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet); outline
 .scene-media-hotspot[data-style="accent"] > svg { color: #fff; background: var(--tour-accent); }
 .scene-media-hotspot[data-style="glass"] > svg { color: #fff; background: rgba(26,28,34,.42); backdrop-filter: blur(12px); }
 
-/* Scene chooser and current CloudPano-style scene types */
+/* Scene chooser and current Studio scene types */
 .wizard-scene-types { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .45rem; }
 .wizard-scene-types button { min-height: 62px; display: grid; grid-template-columns: 28px minmax(0,1fr); align-items: center; gap: .45rem; padding: .55rem; border: 1px solid #dedfe6; border-radius: 7px; color: #555865; background: #fff; text-align: left; }
 .wizard-scene-types button[aria-selected="true"] { border-color: var(--violet); color: var(--violet-dark); background: var(--violet-soft); box-shadow: inset 0 0 0 1px var(--violet); }
@@ -887,7 +887,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet); outline
 .experience-card:hover .experience-card__arrow { opacity: 1; transform: translateX(0); }
 .experience-card__arrow svg { width: 13px; }
 
-/* CloudPano control-parity shell */
+/* Studio control and workspace shell */
 .tour-dashboard--workspace { grid-template-columns: 236px minmax(0, 1fr); }
 .studio-sidebar { gap: .35rem; padding: .8rem .7rem .7rem; }
 .studio-sidebar__brand { min-height: 50px; margin-bottom: .25rem; }
