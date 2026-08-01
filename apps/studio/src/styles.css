@@ -811,6 +811,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--violet); outline
   .studio-sidebar__footer button { justify-content: center; }
   .studio-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-launchpad > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 900px) {
   .experience-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
