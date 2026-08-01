@@ -6,9 +6,9 @@ A self-hosted, white-label platform for creating, editing, publishing, measuring
 
 Production: [studio.avirasphere.com](https://studio.avirasphere.com/)
 
-| Studio dashboard | Creation menu |
+| Product overview | Launch creative |
 | --- | --- |
-| ![Tour dashboard with analytics, creation tools, and tour library](docs/images/studio-dashboard.png) | ![Create menu for virtual tours, video tours, slideshows, and spins](docs/images/studio-create-menu.png) |
+| ![Avirasphere 360 Studio product overview](apps/studio/public/marketing/avirasphere-360-studio-hero.png) | ![Avirasphere 360 Studio campaign creative](apps/studio/public/marketing/avirasphere-360-studio-social-square.png) |
 
 ## What is production-backed
 

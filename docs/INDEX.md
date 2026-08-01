@@ -150,6 +150,6 @@ Even when those conditions pass, the current publish control remains disabled be
 - Dykes pilot contract: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/dykes-motors-pilot.md`
 - Application contracts: `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/docs/application-contracts.md`
 
-## Product screenshots
+## Product visuals
 
-Current, PII-free production screenshots used by the repository overview are committed beneath `docs/images/`. Transient browser QA artifacts remain outside the product source.
+Current, PII-free product visuals used by the repository overview are committed beneath `apps/studio/public/marketing/`. Transient browser QA artifacts remain outside the product source.
