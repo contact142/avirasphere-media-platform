@@ -21,6 +21,15 @@ export default defineConfig({
   server: {
     headers: localSecurityHeaders,
     proxy: {
+      "/api/v1/auth": {
+        target: "http://127.0.0.1:5175",
+      },
+      "/api/v1/media": {
+        target: "http://127.0.0.1:5175",
+      },
+      "/media": {
+        target: "http://127.0.0.1:5175",
+      },
       "/api": {
         target: "http://127.0.0.1:5174",
         configure(proxy) {

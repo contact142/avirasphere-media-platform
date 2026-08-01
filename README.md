@@ -1,115 +1,145 @@
-# Avirasphere dealer media platform
+# Avirasphere 360 Studio
 
-An original, clean-room application foundation for inventory-bound vehicle media. The first vertical slice is a Dykes Motors synthetic pilot with an operator studio, publish-readiness review, reusable 360 spin viewer, still-photo fallback, and product-bound shopper inquiry demo.
+![Avirasphere 360 Studio banner](apps/studio/public/marketing/avirasphere-360-studio-banner.png)
 
-This repository is intentionally separate from the Avirasphere marketing site. It can evolve, deploy, and roll back without coupling dealer operations to public-site releases.
+A self-hosted, white-label platform for creating, editing, publishing, measuring, and sharing immersive tours. The product follows the efficient workflow users expect from CloudPano while using original Avirasphere code, copy, and visual assets.
 
-## Safety status
+Production: [studio.avirasphere.com](https://studio.avirasphere.com/)
 
-The current build is local and synthetic only:
+| Product overview | Launch creative |
+| --- | --- |
+| ![Avirasphere 360 Studio product overview](apps/studio/public/marketing/avirasphere-360-studio-hero.png) | ![Avirasphere 360 Studio campaign creative](apps/studio/public/marketing/avirasphere-360-studio-social-square.png) |
 
-- nine invented inventory records use `SYN-*` stock numbers and `TEST*` VINs;
-- vehicle visuals are procedurally drawn and contain no customer or competitor media;
-- publish controls cannot create a live revision;
-- the inquiry form sends and stores nothing;
-- the optional shadow API binds to `127.0.0.1`, accepts only GET/HEAD, and rejects every mutation method;
-- the readiness auditor opens SQLite with `readonly` plus `query_only`, targets loopback HTTP only, sends GET/HEAD only, never repairs state, and always reports production deployment as blocked;
-- local UI/API responses deny sensitive browser capabilities and framing; API JSON uses a deny-all CSP, and production builds emit no source maps;
-- the ignored `var/shadow.sqlite` database and its WAL/shared-memory sidecars are forced to owner-only permissions and contain synthetic snapshots, normalized media-manifest evidence, and append-only local provenance only;
-- the ignored `var/dev-read-token` is generated with owner-only permissions and injected by the Vite gateway, never shipped to browser code;
-- no Dykes inventory, CRM, website, storage, worker, or production API is connected.
+## What is production-backed
 
-## Application routes
+| Capability | Status |
+| --- | --- |
+| Account-scoped dashboard, search, filters, sorting, grid/list views | Live |
+| Virtual tours, photo slideshows, vehicle spins, and product spins | Live |
+| Multi-scene upload, validation, ordering, and fast rename | Live |
+| Initial view, north point, scene links, automatic linkbacks, and infospots | Live |
+| Draft preview and immutable published revisions | Live |
+| Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Live |
+| Public viewer analytics and per-tour reporting | Live |
+| Viewer lead capture, private lead inbox, and optional command-center webhook | Live |
+| Account-scoped collections | Live |
+| Recycle Bin archive and restore | Live |
+| Google Places, OAuth, resumable Street View upload, pose, and tour connections | Live when Google credentials are configured |
+| Business Center OIDC, tenant isolation, and contextual account launch | Live when the command-center app is configured |
+| Brand name, product name, logo, domain, banner, and sales sheet | Build-time white-label configuration |
 
-| Route | Purpose | Current data boundary |
-| --- | --- | --- |
-| `/` | Dealer Studio inventory, queues, review, QA, and release readiness | Verified local fixture or localhost shadow API snapshot |
-| `/viewer/synthetic` | Dykes-branded shopper spin, photos, details, and inquiry demo | Selected synthetic fixture only |
+Marketplace billing, community/forum data, AI generation, floor-plan processing, and referral programs are integration surfaces, not bundled third-party services. Their controls disclose readiness instead of pretending an external service is connected.
 
-See the full [application index and route map](docs/INDEX.md).
+## Main workflows
 
-## Run locally
+- Create a virtual tour, guided video experience, photo slideshow, vehicle spin, or product spin.
+- Upload true 2:1 JPEG panoramas, supporting JPEG/PNG images, or bounded MP4/MOV walkarounds.
+- Arrange and rename scenes, set the opening view and north, and connect scenes with spherical hotspots.
+- Configure the viewer, Lead Gen, account team, and publishing from the CloudPano-shaped editor rail.
+- Preview privately, publish an immutable revision, and share branded, unbranded, or embedded links.
+- Measure public viewer sessions, collect customer requests, organize projects in collections, and restore archived tours.
+- Optionally publish eligible panoramas to Google Street View.
 
-Requires a current Node.js release and npm.
+## Local development
+
+Requirements: Node.js 22+, npm, and FFmpeg/FFprobe for real video-to-spin processing.
 
 ```bash
-npm install
+npm ci
+cp .env.example .env
+npm run typecheck
+```
+
+Start the media service in terminal one:
+
+```bash
+MEDIA_DATA_DIR=./var/media \
+MEDIA_UPLOAD_KEY=replace-with-a-32-character-local-key \
+PUBLIC_ORIGIN=http://127.0.0.1:5173 \
+PORT=5175 \
+npx tsx apps/media-api/src/server.ts
+```
+
+Start Studio in terminal two:
+
+```bash
 npm run dev
 ```
 
-Then open `http://127.0.0.1:5173/`. To validate the complete workspace:
+Open `http://127.0.0.1:5173/`. The Vite development proxy sends media and authentication requests to port `5175`.
+
+Run the full repository gate before publishing:
 
 ```bash
 npm run check
 ```
 
-`check` runs TypeScript validation, unit/component tests, and a production Vite build. `npm run preview` serves the built application without changing any external system.
+## Import as a client-owned product
 
-To exercise the same fixtures through the local HTTP boundary, use two terminals:
+The repository is designed to be forked or imported without editing product source code.
 
-```bash
-npm run start:api
-```
+1. Import the repository into the client’s GitHub organization.
+2. Copy `.env.example` to the deployment environment and replace the domain, branding, storage paths, and secrets.
+3. Put the client logo and marketing files in `apps/studio/public/` or point the branding variables at hosted assets.
+4. Register the client’s command-center/OIDC application and use the exact callback URL from the new public domain.
+5. Create a durable host directory for `MEDIA_DATA_PATH`; back up the entire directory.
+6. Configure Google and the lead webhook only when those integrations are required.
+7. Build and start the stack with `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build`.
+8. Verify health, SSO account isolation, upload, publish, viewer, lead, archive/restore, and backup restoration before launch.
 
-```bash
-VITE_SHADOW_API_ENABLED=true npm run dev
-```
+The full ownership and launch procedure is in [Client import and handoff](docs/client-handoff.md). Business Center registration details are in [Business Center SSO](docs/business-center-sso.md).
 
-The UI proxies `/api` to `127.0.0.1:5174`. That server-side gateway removes browser-supplied authority headers, injects the fixed synthetic tenant/role, and authenticates to the API with a generated owner-only token. This is a trustworthy local service boundary, not the production user identity model.
+### White-label variables
 
-With the API running and a current production build present, run the independent local readiness evidence pass:
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `VITE_STUDIO_BRAND_NAME` | Display brand and viewer wordmark | `Avirasphere` |
+| `VITE_STUDIO_PRODUCT_NAME` | Product label | `360 Studio` |
+| `VITE_STUDIO_LOGO_URL` | Public logo URL or path | Built-in symbol |
+| `VITE_STUDIO_COMMAND_CENTER_URL` | Client command-center home | `https://crm.avirasphere.com` |
+| `VITE_STUDIO_MARKETING_BANNER_URL` | Dashboard banner | Included Avirasphere banner |
+| `VITE_STUDIO_SALES_SHEET_URL` | Sales-sheet link | Included PDF |
+| `STUDIO_HOST` / `STUDIO_ALT_HOST` | Traefik host rules | Avirasphere production hosts |
+| `STUDIO_PUBLIC_ORIGIN` | Canonical share and callback origin | `https://studio.avirasphere.com` |
+| `MEDIA_DATA_PATH` | Durable host storage | `/opt/avirasphere-media-data` |
 
-```bash
-npm run readiness
-```
+Vite values are compiled into the Studio image. Rebuild the `studio` service after changing them. Secrets are server-only and must never use a `VITE_` prefix.
 
-It prints a redacted JSON report, changes nothing, and exits nonzero when a local invariant fails. `npm run readiness -- --static-only` skips HTTP and labels the result `partial`; neither mode authorizes deployment.
+## Command-center delivery
 
-## Workspace
+Set `LEAD_WEBHOOK_URL` to an HTTPS endpoint and optionally set `LEAD_WEBHOOK_SECRET`. Every public lead is stored first, then delivered as a `tour.lead.created` event. A command-center outage does not discard the lead; the inbox records `delivery_failed` for follow-up.
 
-- `apps/studio` — Dealer Studio and synthetic public viewer.
-- `apps/api` — localhost-only GET/HEAD shadow API and [OpenAPI contract](apps/api/openapi.json).
-- `packages/contracts` — shared inventory/media-manifest contracts, filtering, publish gates, and next-action logic.
-- `packages/local-read-auth` — private localhost gateway-token creation and constant-time verification.
-- `packages/synthetic-data` — invented Dykes fixture records and source provenance.
-- `packages/shadow-service` — tenant scope, repository interface, reconciliation, and read models.
-- `packages/shadow-persistence` — versioned SQLite migrations, atomic current snapshot, normalized inventory/finding/publish-check/media projections, immutable revision/history/import audit, append-only workflow observations, and immutable ingestion-run evidence.
-- `packages/source-ingestion` — read-only adapter contract, tenant/source provenance gates, cancellation, reconciliation policy, idempotent persistence handoff, and redacted outcome classification.
-- `packages/spin-viewer` — reusable pointer, keyboard, button, and scrubber-driven image-sequence viewer.
-- `packages/readiness-audit` — independent OpenAPI/build/file-mode/query-only-SQLite/loopback-HTTP evidence with categorical risks and operator actions; no remediation or deployment authority.
-- `docs/architecture.md` — deployment boundary, invariants, and future service seams.
-- `docs/next-production-slice.md` — exact gated path from this fixture to a Dykes shadow pilot.
-- `docs/INDEX.md` — route, package, workflow, and evidence sitemap.
+Business Center OIDC scopes every tour, collection, lead inbox, analytics report, and Google credential to the verified account. Access-key mode remains available for local development and emergency administration.
 
-## Product foundation delivered
+## Storage and recovery
 
-- Inventory-first queues for capture, processing, review, readiness, live media, and issues; the issues queue includes failed, source-conflicted, and quality-blocked records exactly once.
-- Search across stock number, VIN, vehicle details, color, and assignee.
-- Original-versus-processed derivative review with immutable-source messaging.
-- Explicit QA findings and publish checks, including blocker handling.
-- Tenant-scoped read service with duplicate stock/VIN detection, source freshness/conflict reporting, and deterministic reconciliation.
-- Operator-readable integration-health report with source provenance, newest categorical ingestion outcome, and exact warning/blocker evidence, but no repair or write controls.
-- Strict per-item synthetic media-revision evidence for original frames, processed frames, poster fallback, and still gallery, shown in operator review and shopper preview without inventing storage locators or delivery claims.
-- Manifest-driven preview gating: only `ready` evidence renders, with deterministic spin → gallery → poster → unavailable behavior and no synthesized success state for pending/failed media.
-- Runtime validation and cursor matching before external inventory can render.
-- API-unavailable boundary with safe retry and no stale-data substitution.
-- Explicit GET-only snapshot refresh revalidates inventory, reconciliation, the newest redacted ingestion run, and current media manifests together and retains the previous verified snapshot on any envelope failure.
-- Shared four-envelope verification now serves both Dealer Studio and the independent readiness auditor, preventing tenant/cursor/ingestion/media consistency rules from drifting between consumers.
-- A redacted read-only readiness command proves the reviewed local OpenAPI, build, permission, schema-v7, integrity, immutable-trigger, projection, GET/HEAD, and secret-boundary facts while preserving explicit production blockers.
-- Durable synthetic restart behavior with cursor hashing, idempotent seed import, cursor-conflict rejection, and replay protection.
-- Startup runs SQLite `quick_check` and `foreign_key_check`; integrity failure closes storage and prevents the API from listening.
-- Browser authority stripping: tenant, role, subject, and bearer identity are injected only by the localhost gateway.
-- Source ingestion fails closed on blocked reconciliation by default; the deliberately conflicted fixture requires an explicit review-only policy.
-- Schema v7 maintains indexed tenant/stock/VIN/state, quality-finding, publish-check, and current media-manifest projections plus append-only workflow/sync/missing-item observations while immutable JSON snapshots remain the inventory provenance record. Schema v4 SQLite triggers reject UPDATE/DELETE against history, import audit, and workflow ledgers; schema v6 protects the categorical ingestion-run ledger; schema v7 protects normalized media revisions and asset evidence while allowing only the current-item pointer to advance. Missing inventory is never inferred to be sold, and an existing item ID cannot silently change stock/VIN identity.
-- Tenant-scoped GET/HEAD access to the observation ledger supports bounded opaque-cursor pagination and item filtering without exposing any command or mutation route.
-- Tenant-scoped GET/HEAD ingestion-run reads support bounded opaque-cursor pagination and outcome filtering. They expose counts and categorical error codes, never raw upstream exceptions or payloads.
-- Tenant-scoped GET/HEAD media-manifest reads expose validated synthetic metadata only. Object keys, URLs, checksums, byte counts, credentials, and production-media claims are absent by design.
-- Responsive Dealer Studio, mobile navigation, and Dykes shopper experience.
-- Accessible spin controls, disabled-state-aware media tabs, focus-restoring dialogs, Escape-dismissable mobile navigation, reduced-motion handling, and manifest-driven still/poster/unavailable fallback.
-- Tests for domain transitions, filtering, spin math, publish safety, viewer context, and lead-demo boundaries.
+The media service stores account-owned data beneath `MEDIA_DATA_PATH`:
 
-## Evidence lineage
+- preserved source media and immutable derivatives;
+- mutable tour draft manifests;
+- immutable published revisions;
+- Recycle Bin metadata;
+- collections, analytics, and captured leads;
+- encrypted Google refresh credentials.
 
-Behavioral requirements came from the clean-room evidence workspace at `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis`. No vendor source, copy, layout, brand assets, private media, credentials, or authenticated data was transferred into this implementation.
+Back up the complete directory as one unit. Do not back up only the image files—the JSON manifests and revision pointers are required for a consistent restore.
 
-The next safe move is a production identity/authentication design and authoritative workflow-command, object-media, job, and public-revision storage. The normalized finding/publish-check/media-manifest projections remain synthetic observation evidence only. That foundation is followed by the separately authorized Dykes read-only adapter described in [next-production-slice.md](docs/next-production-slice.md)—not a production deployment.
+## Repository map
+
+- `apps/studio` — dashboard, creation flow, editor, public viewer, Lead Gen, reports, and sharing.
+- `apps/media-api` — account-scoped persistence, media processing, publishing, analytics, leads, collections, SSO boundary, and Google integration.
+- `apps/media-api/openapi.json` — current machine-readable API contract.
+- `packages/spin-viewer` — reusable pointer, touch, keyboard, button, and scrubber-driven image-sequence viewer.
+- `deploy` — hardened Nginx image, media API image, Traefik routing, security headers, and persistent volume wiring.
+- `docs/INDEX.md` — route and documentation sitemap.
+- `docs/cloudpano-parity-spec.md` — honest parity and integration matrix.
+
+The earlier synthetic inventory research packages remain isolated from the shipped Studio entry point. They are retained for tests and provenance work but are not part of the client-facing 360 Studio browser bundle.
+
+## Clean-room boundary
+
+This is an original implementation informed by observed product behavior. No CloudPano source code, private API, authenticated customer data, proprietary media, or branded visual asset is included. “Parity” in this repository means matching useful workflows and controls, not redistributing another company’s product.
+
+## License and ownership
+
+Add the client’s chosen license and ownership notice before transferring the fork. Confirm rights to every logo, banner, font, panorama, video, floor plan, and sales document placed in the client repository or storage volume.

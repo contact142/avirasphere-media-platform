@@ -1,0 +1,13 @@
+.git
+.github
+.codebase-memory
+graphify-out
+node_modules
+**/node_modules
+**/dist
+var
+.env
+.env.*
+*.log
+coverage
+.DS_Store

@@ -11,13 +11,14 @@
     "dev": "npm run dev --workspace @avirasphere/dealer-studio",
     "dev:api": "npm run dev --workspace @avirasphere/shadow-api",
     "start:api": "npm run start --workspace @avirasphere/shadow-api",
+    "start:media-api": "npm run start --workspace @avirasphere/media-api",
     "build": "npm run build --workspace @avirasphere/dealer-studio",
     "preview": "npm run preview --workspace @avirasphere/dealer-studio",
     "readiness": "tsx packages/readiness-audit/src/cli.ts",
     "readiness:rendered": "tsx packages/readiness-audit/src/renderedSmokeCli.ts",
     "readiness:rendered:preflight": "tsx packages/readiness-audit/src/renderedSmokeCli.ts --preflight",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/contracts/tsconfig.json && tsc -p packages/local-read-auth/tsconfig.json && tsc -p packages/synthetic-data/tsconfig.json && tsc -p packages/shadow-service/tsconfig.json && tsc -p packages/shadow-persistence/tsconfig.json && tsc -p packages/source-ingestion/tsconfig.json && tsc -p packages/spin-viewer/tsconfig.json && tsc -p packages/readiness-audit/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/studio/tsconfig.json",
+    "typecheck": "tsc -p packages/contracts/tsconfig.json && tsc -p packages/local-read-auth/tsconfig.json && tsc -p packages/synthetic-data/tsconfig.json && tsc -p packages/shadow-service/tsconfig.json && tsc -p packages/shadow-persistence/tsconfig.json && tsc -p packages/source-ingestion/tsconfig.json && tsc -p packages/spin-viewer/tsconfig.json && tsc -p packages/readiness-audit/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/media-api/tsconfig.json && tsc -p apps/studio/tsconfig.json",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "devDependencies": {

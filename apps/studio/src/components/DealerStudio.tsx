@@ -13,10 +13,12 @@ import type {
   ReconciliationIssueCode,
   ReconciliationReport,
 } from "@avirasphere/shadow-service";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InventorySourceMode } from "../data/inventorySource";
 import { Icon, type IconName } from "./Icon";
 import { InventoryTable } from "./InventoryTable";
+import { MediaLab } from "./MediaLab";
+import { listPanoramas, type PanoramaRecord } from "../data/mediaApi";
 import { ReviewPanel } from "./ReviewPanel";
 
 export interface DealerStudioProps {
@@ -90,9 +92,13 @@ export function DealerStudio({
   const [variant, setVariant] = useState<SpinVariant>(initialItem.publicVariant);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showIntegrationHealth, setShowIntegrationHealth] = useState(false);
+  const [showMediaLab, setShowMediaLab] = useState(false);
+  const [publishedTours, setPublishedTours] = useState<readonly PanoramaRecord[]>([]);
+  const [tourLibraryState, setTourLibraryState] = useState<"loading" | "ready" | "failed">("loading");
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const integrationHealthButtonRef = useRef<HTMLButtonElement>(null);
   const integrationCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const mediaLabButtonRef = useRef<HTMLButtonElement>(null);
   const reconciliationStatus = reconciliation.status;
   const latestRunTone = latestIngestionRun === null || ["imported", "unchanged"].includes(latestIngestionRun.outcome)
     ? "healthy"
@@ -135,6 +141,18 @@ export function DealerStudio({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [showIntegrationHealth]);
 
+  const refreshTourLibrary = useCallback(() => {
+    const controller = new AbortController();
+    setTourLibraryState("loading");
+    void listPanoramas("", controller.signal).then((records) => {
+      setPublishedTours(records ?? []);
+      setTourLibraryState("ready");
+    }, () => setTourLibraryState("failed"));
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => refreshTourLibrary(), [refreshTourLibrary]);
+
   const filteredItems = useMemo(
     () => filterInventory(inventory, filter, query),
     [filter, inventory, query],
@@ -175,9 +193,15 @@ export function DealerStudio({
     integrationHealthButtonRef.current?.focus();
   };
 
+  const closeMediaLab = useCallback(() => {
+    setShowMediaLab(false);
+    mediaLabButtonRef.current?.focus();
+    refreshTourLibrary();
+  }, [refreshTourLibrary]);
+
   return (
     <div className="studio-shell">
-      <a className="skip-link" href="#main-content">Skip to inventory</a>
+      <a className="skip-link" href="#main-content">Skip to tours</a>
       <aside id="dealer-navigation" className="sidebar" data-open={mobileNavOpen || undefined}>
         <div className="brand-lockup">
           <span className="brand-mark"><span /></span>
@@ -261,13 +285,28 @@ export function DealerStudio({
         <main id="main-content" className="studio-content">
           <section className="page-heading">
             <div>
-              <p className="eyebrow">Dykes pilot · inventory operations</p>
-              <h1>Every vehicle, one media truth.</h1>
-              <p>Capture, verify, approve, and deliver spins without losing stock identity or the last good revision.</p>
+              <p className="eyebrow">Dykes Motors · virtual tours</p>
+              <h1>My Tours</h1>
+              <p>Create, edit, view, and share immersive vehicle tours from one visual library.</p>
             </div>
-            <button type="button" className="button button--primary" onClick={() => setQueue("capture")}>
-              <Icon name="camera" /> Open capture queue
+            <button ref={mediaLabButtonRef} type="button" className="button button--primary" onClick={() => setShowMediaLab(true)}>
+              <Icon name="plus" /> New Tour
             </button>
+          </section>
+
+          <section className="tour-library" aria-labelledby="tour-library-title">
+            <header>
+              <div><h2 id="tour-library-title">All tours</h2><span>{publishedTours.length} published</span></div>
+              <label><Icon name="search" /><span className="sr-only">Search tours</span><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search tours" /></label>
+            </header>
+            {tourLibraryState === "loading" && <div className="tour-library__state"><Icon name="pulse" /><strong>Loading your tours…</strong></div>}
+            {tourLibraryState === "failed" && <div className="tour-library__state" data-tone="error"><Icon name="warning" /><strong>Tour library could not load</strong><button type="button" className="button button--quiet" onClick={() => { refreshTourLibrary(); }}>Retry</button></div>}
+            {tourLibraryState === "ready" && publishedTours.length === 0 && <div className="tour-library__empty"><span><Icon name="panorama" /></span><h2>Create your first tour</h2><p>Start with a stitched 2:1 panorama exported from your Insta360 camera.</p><button type="button" className="button button--primary" onClick={() => setShowMediaLab(true)}><Icon name="plus" /> New Tour</button></div>}
+            {tourLibraryState === "ready" && publishedTours.length > 0 && <div className="tour-library__grid">{publishedTours.filter((tour) => `${tour.title} ${tour.stockNumber}`.toLowerCase().includes(query.toLowerCase())).map((tour) => <article key={tour.id}>
+              <a className="tour-library__image" href={tour.shareUrl} target="_blank" rel="noreferrer"><img src={tour.previewUrl} alt="" /><span>360°</span></a>
+              <div className="tour-library__meta"><strong>{tour.title}</strong><small>{tour.stockNumber} · {new Date(tour.createdAt).toLocaleDateString()}</small></div>
+              <div className="tour-library__actions"><a href={tour.shareUrl} target="_blank" rel="noreferrer"><Icon name="eye" /> View</a><button type="button" onClick={() => { const match = inventory.find((item) => item.id === tour.inventoryItemId); if (match) selectItem(match); setShowMediaLab(true); }}><Icon name="image" /> Edit</button><button type="button" onClick={() => void navigator.clipboard.writeText(tour.shareUrl)}><Icon name="external" /> Share</button></div>
+            </article>)}</div>}
           </section>
 
           <section className="shadow-banner" aria-label="Pilot safety status">
@@ -452,6 +491,7 @@ export function DealerStudio({
           </section>
         </div>
       )}
+      {showMediaLab && <MediaLab item={selectedItem} onClose={closeMediaLab} />}
     </div>
   );
 }

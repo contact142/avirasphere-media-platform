@@ -1,0 +1,329 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Avirasphere 360 Tour API",
+    "version": "0.5.0",
+    "description": "Account-scoped mixed-media tour production, collections, immutable published revisions, analytics, lead capture and command-center delivery, plus tenant-scoped Google Street View publication."
+  },
+  "servers": [{ "url": "https://studio.avirasphere.com" }],
+  "paths": {
+    "/api/v1/auth/session": {
+      "get": {
+        "summary": "Read Studio authentication mode and the current verified CRM principal",
+        "parameters": [
+          { "in": "query", "name": "accountId", "schema": { "type": "string", "maxLength": 160 } },
+          { "in": "query", "name": "returnTo", "schema": { "type": "string", "maxLength": 1500 } }
+        ],
+        "responses": { "200": { "description": "Studio session status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StudioSession" } } } } }
+      }
+    },
+    "/api/v1/auth/login": {
+      "get": {
+        "summary": "Begin account-bound OpenID Connect Authorization Code + PKCE sign-in",
+        "parameters": [
+          { "in": "query", "name": "accountId", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+          { "in": "query", "name": "returnTo", "schema": { "type": "string", "maxLength": 1500 } }
+        ],
+        "responses": { "302": { "description": "Redirect to the configured CRM identity provider" }, "503": { "description": "OIDC configuration is incomplete" } }
+      }
+    },
+    "/api/v1/auth/callback": {
+      "get": {
+        "summary": "Verify the CRM identity and issue an account-scoped HttpOnly Studio session",
+        "parameters": [
+          { "in": "query", "name": "state", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "303": { "description": "Session issued and redirected to the original Studio path" }, "401": { "description": "Identity token verification failed" }, "403": { "description": "Verified identity does not belong to the launched account" } }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Clear the Studio session",
+        "security": [{ "studioSession": [] }],
+        "responses": { "204": { "description": "Session cleared" } }
+      }
+    },
+    "/api/v1/media/tours": {
+      "get": {
+        "summary": "List tour cards",
+        "parameters": [{ "in": "query", "name": "includeArchived", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "Set to 1 to include tours in the Recycle Bin." }],
+        "responses": { "200": { "description": "Tour list", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Tour" } } } } } } } }
+      },
+      "post": {
+        "summary": "Create a tour draft",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string", "maxLength": 120 }, "stockNumber": { "type": "string", "maxLength": 50 }, "inventoryItemId": { "type": "string", "maxLength": 80 } } } } } },
+        "responses": { "201": { "description": "Tour draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "401": { "description": "Studio session or access credential missing or invalid" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}": {
+      "get": {
+        "summary": "Read the current tour draft",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Tour draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Not found" } }
+      },
+      "patch": {
+        "summary": "Save ordered scenes, initial views, north points, hotspots, and viewer settings",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourDraftUpdate" } } } },
+        "responses": { "200": { "description": "Saved draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "400": { "description": "Invalid tour configuration" }, "401": { "description": "Studio session or access credential missing or invalid" } }
+      },
+      "delete": {
+        "summary": "Archive a tour without deleting preserved sources or revisions",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "204": { "description": "Archived" }, "401": { "description": "Studio session or access credential missing or invalid" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/scenes": {
+      "post": {
+        "summary": "Validate and append a panorama, vehicle-spin video, or flat image scene",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TourId" },
+          { "in": "header", "name": "X-Original-Filename", "required": true, "description": "URI-component encoded original filename; decoded value is limited to 180 characters.", "schema": { "type": "string", "maxLength": 4096 } },
+          { "in": "header", "name": "X-Scene-Title", "schema": { "type": "string", "maxLength": 300 } },
+          { "in": "header", "name": "X-Scene-Kind", "required": true, "description": "Panoramas must be stitched 2:1 JPEGs. Spins accept MP4 or QuickTime videos and are processed into a public frame sequence. Images accept JPEG or PNG.", "schema": { "enum": ["panorama", "spin", "image"] } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 209715200 } },
+            "image/png": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 209715200 } },
+            "video/mp4": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 524288000 } },
+            "video/quicktime": { "schema": { "type": "string", "contentEncoding": "binary", "maxLength": 524288000 } }
+          }
+        },
+        "responses": { "201": { "description": "Scene appended", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "415": { "description": "Media kind and content type do not match or media cannot be decoded" }, "422": { "description": "Panorama geometry or spin duration/frame validation failed" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/publish": {
+      "post": {
+        "summary": "Create and activate an immutable public revision",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "201": { "description": "Published immutable revision", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "422": { "description": "Empty tour or broken scene link" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/public": {
+      "get": {
+        "summary": "Read the active immutable public revision",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Public tour manifest", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Tour has not been published" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/clone": {
+      "post": {
+        "summary": "Clone a tour into a new draft while reusing immutable scene assets",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "201": { "description": "Cloned draft", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/restore": {
+      "post": {
+        "summary": "Restore a tour from the Recycle Bin",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Restored tour", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "404": { "description": "Tour not found in this account" } }
+      }
+    },
+    "/api/v1/media/analytics": {
+      "get": {
+        "summary": "Read account-scoped public tour analytics",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "200": { "description": "Aggregate and per-tour view counts", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StudioAnalytics" } } } } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/views": {
+      "post": {
+        "summary": "Record one public viewer session",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "204": { "description": "View recorded" }, "404": { "description": "Published tour not found" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/leads": {
+      "get": {
+        "summary": "List captured leads for an account-owned tour",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "responses": { "200": { "description": "Captured leads", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/TourLead" } } } } } } } }
+      },
+      "post": {
+        "summary": "Capture a public viewer request and optionally deliver it to the command center",
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name", "email"], "properties": { "name": { "type": "string", "maxLength": 120 }, "email": { "type": "string", "format": "email", "maxLength": 160 }, "phone": { "type": "string", "maxLength": 40 }, "message": { "type": "string", "maxLength": 1000 } } } } } },
+        "responses": { "201": { "description": "Lead stored", "content": { "application/json": { "schema": { "type": "object", "required": ["id", "createdAt", "deliveryStatus"], "properties": { "id": { "type": "string", "format": "uuid" }, "createdAt": { "type": "string", "format": "date-time" }, "deliveryStatus": { "enum": ["stored", "delivered", "delivery_failed"] } } } } } }, "404": { "description": "Lead capture is not enabled on a published tour" } }
+      }
+    },
+    "/api/v1/media/collections": {
+      "get": {
+        "summary": "List account-scoped tour collections",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "200": { "description": "Tour collections", "content": { "application/json": { "schema": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/TourCollection" } } } } } } } }
+      },
+      "post": {
+        "summary": "Create an account-scoped tour collection",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "maxLength": 80 } } } } } },
+        "responses": { "201": { "description": "Collection created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourCollection" } } } }, "409": { "description": "Collection name already exists" } }
+      }
+    },
+    "/api/v1/media/collections/{collectionId}": {
+      "patch": {
+        "summary": "Rename a collection or replace its ordered tour membership",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/CollectionId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["tourIds"], "properties": { "name": { "type": "string", "maxLength": 80 }, "tourIds": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } } } } } } },
+        "responses": { "200": { "description": "Collection updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TourCollection" } } } }, "404": { "description": "Collection or account-owned tour not found" } }
+      },
+      "delete": {
+        "summary": "Delete a collection without deleting its tours",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/CollectionId" }],
+        "responses": { "204": { "description": "Collection deleted" } }
+      }
+    },
+    "/api/v1/media/google/status": {
+      "get": {
+        "summary": "Read Google Street View configuration and OAuth connection status",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "200": { "description": "Configuration status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoogleStatus" } } } }, "401": { "description": "Studio session or access credential missing or invalid" } }
+      }
+    },
+    "/api/v1/media/google/oauth/start": {
+      "post": {
+        "summary": "Start a state-protected Google Street View OAuth flow",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": { "200": { "description": "Google authorization URL", "content": { "application/json": { "schema": { "type": "object", "required": ["authorizationUrl"], "properties": { "authorizationUrl": { "type": "string", "format": "uri" } } } } } }, "503": { "description": "Required Google environment configuration is missing" } }
+      }
+    },
+    "/api/v1/media/google/oauth/callback": {
+      "get": {
+        "summary": "Complete Google OAuth and store encrypted refresh credentials",
+        "parameters": [
+          { "in": "query", "name": "state", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code", "schema": { "type": "string" } },
+          { "in": "query", "name": "error", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Closeable HTML success or error result" } }
+      }
+    },
+    "/api/v1/media/google/oauth": {
+      "delete": {
+        "summary": "Disconnect the stored Google account",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "responses": { "204": { "description": "Disconnected" } }
+      }
+    },
+    "/api/v1/media/google/places": {
+      "post": {
+        "summary": "Search Google Places for the Street View publication target",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string", "maxLength": 160 } } } } } },
+        "responses": { "200": { "description": "Matching places", "content": { "application/json": { "schema": { "type": "object", "required": ["places"], "properties": { "places": { "type": "array", "items": { "$ref": "#/components/schemas/GooglePlace" } } } } } } }, "503": { "description": "Required Google environment configuration is missing" }, "502": { "description": "Google Places request failed" } }
+      }
+    },
+    "/api/v1/media/tours/{tourId}/google/publish": {
+      "post": {
+        "summary": "Publish eligible 360 scenes to Google Maps and connect them as a Street View tour",
+        "description": "Requires an already-hosted tour revision, an authorized Google account, and explicit confirmation. Eligible panoramas are at least 3840 by 1920 pixels. Uploads use Google's resumable protocol; pose, place, heading, and bidirectional scene connections are then written with the Street View Publish API.",
+        "security": [{ "studioSession": [] }, { "studioAccess": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TourId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["confirmed", "placeId", "placeName", "formattedAddress", "latitude", "longitude"], "properties": { "confirmed": { "const": true }, "placeId": { "type": "string", "maxLength": 255 }, "placeName": { "type": "string", "maxLength": 160 }, "formattedAddress": { "type": "string", "maxLength": 300 }, "latitude": { "type": "number", "minimum": -90, "maximum": 90 }, "longitude": { "type": "number", "minimum": -180, "maximum": 180 } } } } } },
+        "responses": { "200": { "description": "Submitted Google Street View publication", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Tour" } } } }, "409": { "description": "Google account is not connected" }, "422": { "description": "Tour is not hosted or contains no eligible panorama scenes" }, "503": { "description": "Required Google environment configuration is missing" }, "502": { "description": "Google upload, create, or connection update failed" } }
+      }
+    },
+    "/api/v1/media/panoramas": {
+      "get": { "summary": "List legacy one-scene panoramas", "responses": { "200": { "description": "Legacy panorama list" } } },
+      "post": { "summary": "Upload one legacy panorama", "deprecated": true, "security": [{ "studioSession": [] }, { "studioAccess": [] }], "responses": { "201": { "description": "Legacy panorama" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "studioSession": { "type": "apiKey", "in": "cookie", "name": "avirasphere_studio_session", "description": "Signed HttpOnly session issued after account-bound CRM OpenID Connect login." },
+      "studioAccess": { "type": "http", "scheme": "bearer", "description": "Optional local or emergency Studio access credential." }
+    },
+    "parameters": {
+      "TourId": { "in": "path", "name": "tourId", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "CollectionId": { "in": "path", "name": "collectionId", "required": true, "schema": { "type": "string", "format": "uuid" } }
+    },
+    "schemas": {
+      "StudioPrincipal": {
+        "type": "object",
+        "required": ["subject", "accountId", "name", "email"],
+        "properties": {
+          "subject": { "type": "string" },
+          "accountId": { "type": "string", "maxLength": 160 },
+          "name": { "type": "string" },
+          "email": { "type": "string" }
+        }
+      },
+      "StudioSession": {
+        "type": "object",
+        "required": ["mode", "authenticated"],
+        "properties": {
+          "mode": { "enum": ["oidc", "access-key"] },
+          "authenticated": { "type": "boolean" },
+          "principal": { "$ref": "#/components/schemas/StudioPrincipal" },
+          "loginUrl": { "type": "string" }
+        }
+      },
+      "View": {
+        "type": "object", "required": ["yaw", "pitch", "fov"],
+        "properties": { "yaw": { "type": "number", "minimum": -180, "maximum": 180 }, "pitch": { "type": "number", "minimum": -89, "maximum": 89 }, "fov": { "type": "number", "minimum": 38, "maximum": 90 } }
+      },
+      "Hotspot": {
+        "type": "object", "required": ["id", "kind", "label", "yaw", "pitch"],
+        "properties": { "id": { "type": "string" }, "kind": { "enum": ["link", "info"] }, "label": { "type": "string", "maxLength": 80 }, "yaw": { "type": "number" }, "pitch": { "type": "number" }, "targetSceneId": { "type": "string" }, "description": { "type": "string", "maxLength": 500 }, "actionUrl": { "type": "string", "format": "uri", "maxLength": 500 }, "openInNewWindow": { "type": "boolean" }, "style": { "enum": ["white", "black", "accent", "glass"] } }
+      },
+      "Scene": {
+        "type": "object", "required": ["id", "kind", "title", "order", "previewUrl", "initialView", "north", "hotspots"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "kind": { "enum": ["panorama", "spin", "image"] }, "title": { "type": "string" }, "order": { "type": "integer" }, "createdAt": { "type": "string", "format": "date-time" }, "width": { "type": "integer" }, "height": { "type": "integer" }, "byteSize": { "type": "integer" }, "previewUrl": { "type": "string", "format": "uri" }, "frameUrls": { "type": "array", "items": { "type": "string", "format": "uri" } }, "frameCount": { "type": "integer", "minimum": 12, "maximum": 72 }, "durationSeconds": { "type": "number", "minimum": 2, "maximum": 180 }, "initialView": { "$ref": "#/components/schemas/View" }, "north": { "type": "number" }, "hotspots": { "type": "array", "maxItems": 48, "items": { "$ref": "#/components/schemas/Hotspot" } } }
+      },
+      "Tour": {
+        "type": "object", "required": ["id", "title", "status", "hasUnpublishedChanges", "accent", "autoRotate", "sceneRibbon", "shareUrl", "embedUrl", "scenes", "archivedAt", "leadCapture"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" }, "stockNumber": { "type": "string" }, "inventoryItemId": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "publishedAt": { "type": ["string", "null"], "format": "date-time" }, "status": { "enum": ["draft", "published"] }, "hasUnpublishedChanges": { "type": "boolean" }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "initialSceneId": { "type": ["string", "null"] }, "coverUrl": { "type": ["string", "null"] }, "shareUrl": { "type": "string", "format": "uri" }, "embedUrl": { "type": "string", "format": "uri" }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } }, "archivedAt": { "type": ["string", "null"], "format": "date-time" }, "leadCapture": { "$ref": "#/components/schemas/TourLeadCapture" }, "revisionId": { "type": "string", "format": "uuid" }, "googlePublication": { "$ref": "#/components/schemas/GooglePublication" } }
+      },
+      "TourDraftUpdate": {
+        "type": "object", "required": ["title", "accent", "autoRotate", "sceneRibbon", "leadCapture", "initialSceneId", "scenes"],
+        "properties": { "title": { "type": "string", "maxLength": 120 }, "accent": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }, "autoRotate": { "type": "boolean" }, "sceneRibbon": { "type": "boolean" }, "leadCapture": { "$ref": "#/components/schemas/TourLeadCapture" }, "initialSceneId": { "type": ["string", "null"] }, "scenes": { "type": "array", "items": { "$ref": "#/components/schemas/Scene" } } }
+      },
+      "TourLeadCapture": {
+        "type": "object", "required": ["enabled", "message", "buttonLabel"],
+        "properties": { "enabled": { "type": "boolean" }, "destinationEmail": { "type": "string", "format": "email", "description": "Private; omitted from public revisions." }, "message": { "type": "string", "maxLength": 240 }, "buttonLabel": { "type": "string", "maxLength": 60 } }
+      },
+      "TourLead": {
+        "type": "object", "required": ["id", "tourId", "name", "email", "phone", "message", "createdAt", "deliveryStatus"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "tourId": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "email": { "type": "string", "format": "email" }, "phone": { "type": "string" }, "message": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" }, "deliveryStatus": { "enum": ["stored", "delivered", "delivery_failed"] } }
+      },
+      "StudioAnalytics": {
+        "type": "object", "required": ["totalViews", "viewsThisMonth", "byTour"],
+        "properties": { "totalViews": { "type": "integer", "minimum": 0 }, "viewsThisMonth": { "type": "integer", "minimum": 0 }, "byTour": { "type": "object", "additionalProperties": { "type": "object", "required": ["totalViews", "viewsThisMonth"], "properties": { "totalViews": { "type": "integer", "minimum": 0 }, "viewsThisMonth": { "type": "integer", "minimum": 0 } } } } }
+      },
+      "TourCollection": {
+        "type": "object", "required": ["id", "name", "tourIds", "createdAt", "updatedAt"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string", "maxLength": 80 }, "tourIds": { "type": "array", "maxItems": 500, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } }
+      },
+      "GoogleStatus": {
+        "type": "object", "required": ["configured", "connected", "missing", "redirectUri", "scope"],
+        "properties": { "configured": { "type": "boolean" }, "connected": { "type": "boolean" }, "missing": { "type": "array", "items": { "enum": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_MAPS_API_KEY"] } }, "redirectUri": { "type": "string", "format": "uri" }, "expiresAt": { "type": ["string", "null"], "format": "date-time" }, "scope": { "const": "https://www.googleapis.com/auth/streetviewpublish" } }
+      },
+      "GooglePlace": {
+        "type": "object", "required": ["id", "displayName", "formattedAddress", "latitude", "longitude"],
+        "properties": { "id": { "type": "string" }, "displayName": { "type": "string" }, "formattedAddress": { "type": "string" }, "latitude": { "type": "number", "minimum": -90, "maximum": 90 }, "longitude": { "type": "number", "minimum": -180, "maximum": 180 }, "googleMapsUri": { "type": "string", "format": "uri" } }
+      },
+      "GooglePublishedPhoto": {
+        "type": "object", "required": ["sceneId", "photoId", "shareLink", "mapsPublishStatus", "publishedAt"],
+        "properties": { "sceneId": { "type": "string", "format": "uuid" }, "photoId": { "type": "string" }, "shareLink": { "type": "string" }, "mapsPublishStatus": { "type": "string" }, "publishedAt": { "type": "string", "format": "date-time" } }
+      },
+      "GooglePublication": {
+        "type": "object", "required": ["placeId", "placeName", "formattedAddress", "latitude", "longitude", "status", "updatedAt", "photos"],
+        "properties": { "placeId": { "type": "string" }, "placeName": { "type": "string" }, "formattedAddress": { "type": "string" }, "latitude": { "type": "number" }, "longitude": { "type": "number" }, "status": { "enum": ["publishing", "submitted", "partial"] }, "updatedAt": { "type": "string", "format": "date-time" }, "photos": { "type": "array", "items": { "$ref": "#/components/schemas/GooglePublishedPhoto" } }, "errorCode": { "type": "string" } }
+      }
+    }
+  }
+}

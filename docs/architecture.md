@@ -14,22 +14,31 @@ The separation protects four operational needs:
 ## Current dependency shape
 
 ```text
-Dealer Studio ── inventory-source boundary ─┬─ local fixture source
-                                           └─ localhost shadow API (GET/HEAD)
-                                                        │
-Shopper viewer ── shared contracts/spin viewer     shadow service
-                                                        │
-                                               read-only repository
-                                                        │
-                  SQLite snapshot/projections/media revisions/ledgers
-                                                        │
-                                         read-only ingestion policy
-                                                        │
-                                               synthetic source adapter
+My Tours dashboard ── GET summaries ─────────────┐
+New Tour / Tour Studio ── OIDC session / emergency key ──┼─ media API ── persistent host volume
+  ├─ create and save draft metadata              │    ├─ mutable tour draft JSON
+  ├─ upload pano, image, or car-spin media        │    ├─ preserved JPEG/PNG/MP4/MOV sources
+  ├─ set order, initial views, north, hotspots   │    ├─ immutable previews and spin frames
+  ├─ host immutable revision                     │    ├─ immutable revision JSON
+  ├─ organize collections / recycle restore      │    ├─ account collection/archive metadata
+  └─ configure Lead Gen                          │    └─ private lead records + webhook status
+                                                  │
+Public viewer / website iframe ── GET active revision and preview assets
+  ├─ record one view per browser session ─────────────── analytics event storage
+  └─ submit enabled request form ─────────────────────── durable lead + optional command-center webhook
 
-Readiness auditor ── static contract/build checks + query-only SQLite + loopback GET/HEAD
-                  └─ evidence report only; no repair, command, restart, or deployment edge
+Tour Studio ── explicit confirmation ── Google OAuth + Places + Street View Publish APIs
+  └─ resumable pano upload, place/pose/heading metadata, and scene connections
+
+Legacy shadow inventory packages ── local fixture/SQLite/API tests only
+                                  └─ no import edge into the Studio entry point
 ```
+
+The shipped browser surface is tour-focused. `/` renders the visual tour library, `/studio/{id}` renders the mixed panorama/spin/image canvas and scene manager, and `/tour/{id}` renders the public viewer. Inventory queues, reconciliation panels, derivative review, synthetic banners, and lead-demo UI remain in isolated legacy source files but are not imported and are removed from the production bundle by tree shaking.
+
+Tour drafts and published revisions have different persistence semantics. Scene order, labels, viewer settings, and hotspots mutate the draft through an authenticated PATCH. Uploads append preserved scene sources and immutable derivatives; FFprobe and FFmpeg convert bounded MP4/MOV walkarounds into 12–72 public JPEG frames while the source video remains private. Hosted publish validates scene links, writes a new revision file with a unique revision ID, then advances the draft's active-revision pointer. Further draft edits set `hasUnpublishedChanges` without modifying the active public manifest.
+
+Google Street View publication is a distinct external mutation boundary. The VPS exposes its exact configuration/connection status without returning credentials, uses a short-lived state token for OAuth, encrypts refresh credentials with AES-256-GCM, and requires a hosted revision plus a fresh explicit confirmation for every publish request. Only panorama scenes meeting Google's current minimum dimensions are eligible. The service creates an XMP-bearing derivative, starts a resumable upload, recovers from an interrupted transfer by querying Google's received offset, creates each Street View photo with place and pose data, then updates heading and inter-scene connections. Partial photo IDs and statuses remain in the tour record so retrying does not silently discard external state.
 
 The local API binds to `127.0.0.1`, rejects mutation methods before routing, requires matching tenant scope, emits source provenance and `writesEnabled: false`, and exposes a versioned OpenAPI document. Its observation- and ingestion-ledger routes are GET/HEAD-only with bounded opaque-cursor pagination; observations support item filtering and ingestion runs support categorical outcome filtering plus explicit ascending/descending order. A separate GET/HEAD media-manifest route returns only strict synthetic revision and four-class asset evidence, without storage locators or production delivery claims. Dealer Studio validates every inventory item, the full reconciliation report, the newest strict ingestion-run envelope, and the complete current manifest set before rendering. Inventory/reconciliation cursors must agree; when the newest run is successful or unchanged, its cursor must match as well; every manifest revision and public variant must agree with its inventory item. If any response is unavailable, malformed, incomplete, or contradictory, the UI renders a safe retry boundary rather than substituting stale data.
 
@@ -55,7 +64,7 @@ The Vite localhost gateway owns the synthetic scope. It strips any browser-provi
 
 Local UI/preview responses use same-origin isolation, capability denial, no-referrer, nosniff, and anti-framing headers. JSON API responses additionally use `default-src 'none'` and `frame-ancestors 'none'`. Production bundles omit source maps. A final HTML CSP must be authored and verified with the chosen host/CDN rather than copied from the Vite development runtime.
 
-There is still no production database, queue, object storage, trusted user identity provider, CRM adapter, Dykes website adapter, or deployment configuration.
+The current production stack has filesystem-backed, account-scoped tour drafts and collections; preserved panorama/image/video sources; immutable previews/spin frames and hosted revisions; recoverable archive/restore; viewer analytics; durable lead capture with optional command-center delivery; optional per-account Google Street View publication; and an OIDC session boundary with an optional emergency bearer credential. The deployment is self-hostable and white-label configurable. Larger installations should still introduce object storage, background processing workers, formal retention/backup automation, observability, and client-owned external-service adapters without weakening these boundaries.
 
 The independent readiness auditor does not narrow that list. It is intentionally a read-only observer: it accepts only an uncredentialed loopback HTTP origin, reads the ignored token only after confirming mode `600`, never includes the value in evidence, scans the built client for a match, opens SQLite with driver `readonly` plus `PRAGMA query_only`, and sends exactly GET/HEAD. Its JSON distinguishes local harness readiness from production deployment authority; `deploymentAllowed` is always false.
 
@@ -95,6 +104,11 @@ Dykes Motors is configuration, not a fork. Brand tokens, locations, vehicle cate
 - The spin viewer is a package so Dealer Studio and the public viewer share frame behavior.
 - Procedural canvas art makes the fixture reviewable without copying or exposing media.
 - Route state is deliberately minimal until a real API and authorization model exist.
+- The New Tour and Add Scene flows accept explicitly selected stitched panorama JPEGs, flat JPEG/PNG images, and MP4/MOV vehicle walkarounds. The VPS validates each source before preservation and derivative creation.
+- The tour draft persists typed ordered scenes, a start scene, per-scene initial views and north points, spherical link/info hotspots, safe infospot links/styles, scene ribbon visibility, accent, and rotation preference.
+- Link creation also writes a return hotspot when the target scene does not already link back.
+- Publishing writes a separate immutable revision and advances an active pointer; public reads never consume an in-progress draft.
+- Google publication remains separate from hosted publication and requires Google configuration, OAuth connection, an eligible active revision, and explicit operator confirmation.
 - The HTTP adapter is deliberately localhost-only and read-only until a trusted authentication and persistence boundary exists.
 
 These choices are a foundation, not authorization to deploy the prototype as a production system.

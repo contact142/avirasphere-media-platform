@@ -1,29 +1,23 @@
 import { useEffect, useState } from "react";
-import { DealerStudio } from "./components/DealerStudio";
-import { PublicViewer } from "./components/PublicViewer";
-import {
-  createInventorySource,
-  type InventoryData,
-  type InventorySource,
-} from "./data/inventorySource";
+import { SharedPanorama } from "./components/SharedPanorama";
+import { TourDashboard } from "./components/TourDashboard";
+import { TourEditor } from "./components/TourEditor";
+import { TourViewer } from "./components/TourViewer";
+import { VendastaProductNavbar } from "./components/VendastaProductNavbar";
+import { brandInitials, studioBrand } from "./config/branding";
+import { getStudioSession, type StudioSession } from "./data/mediaApi";
 
-function currentPath() {
+function currentPath(): string {
   return window.location.pathname;
 }
 
-const defaultInventorySource = createInventorySource();
-
 export interface AppProps {
-  readonly inventorySource?: InventorySource;
+  readonly inventorySource?: unknown;
 }
 
-export function App({ inventorySource = defaultInventorySource }: AppProps) {
+export function App(_props: AppProps = {}) {
   const [path, setPath] = useState(currentPath);
-  const [inventoryData, setInventoryData] = useState<InventoryData | null>(inventorySource.initialData);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
-  const [refreshStatus, setRefreshStatus] = useState<"idle" | "refreshing" | "succeeded" | "failed">("idle");
-  const [previewItemId, setPreviewItemId] = useState(inventorySource.initialData?.items[0]?.id ?? "");
+  const [session, setSession] = useState<StudioSession>({ mode: "access-key", authenticated: false });
 
   useEffect(() => {
     const onPopState = () => setPath(currentPath());
@@ -31,92 +25,64 @@ export function App({ inventorySource = defaultInventorySource }: AppProps) {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  const viewerMatch = path.match(/^\/tour\/([a-f0-9-]{36})$/);
+  const publicViewer = Boolean(viewerMatch) && new URLSearchParams(window.location.search).get("preview") !== "1";
+  const legacyMatch = path.match(/^\/pano\/([a-f0-9-]{36})$/);
+
   useEffect(() => {
+    if (publicViewer || legacyMatch) return;
     let active = true;
-    setLoadFailed(false);
-    setRefreshStatus("idle");
-    inventorySource.load().then(
-      (nextData) => {
-        if (!active) return;
-        setInventoryData(nextData);
-        setPreviewItemId((current) =>
-          nextData.items.some((item) => item.id === current) ? current : (nextData.items[0]?.id ?? ""),
-        );
-      },
-      () => {
-        if (active) setLoadFailed(true);
-      },
-    );
+    const search = new URLSearchParams(window.location.search);
+    const accountId = search.get("accountId") ?? "";
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    void getStudioSession(accountId, returnTo).then((next) => {
+      if (active) setSession(next);
+    });
     return () => {
       active = false;
     };
-  }, [inventorySource, reloadToken]);
-
-  const refreshInventory = () => {
-    if (refreshStatus === "refreshing") return;
-    setRefreshStatus("refreshing");
-    void inventorySource.refresh().then(
-      (nextData) => {
-        setInventoryData(nextData);
-        setPreviewItemId((current) =>
-          nextData.items.some((item) => item.id === current) ? current : (nextData.items[0]?.id ?? ""),
-        );
-        setRefreshStatus("succeeded");
-      },
-      () => {
-        setRefreshStatus("failed");
-      },
-    );
-  };
+  }, [path, publicViewer, Boolean(legacyMatch)]);
 
   const navigate = (nextPath: string) => {
     window.history.pushState({}, "", nextPath);
-    setPath(nextPath);
+    setPath(nextPath.split("?", 1)[0]);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
-  if (!inventoryData || inventoryData.items.length === 0) {
+  if (legacyMatch) return <SharedPanorama panoramaId={legacyMatch[1]} onBack={() => navigate("/")} />;
+
+  if (viewerMatch && publicViewer) {
+    return <TourViewer tourId={viewerMatch[1]} preview={false} onBack={() => navigate("/")} />;
+  }
+
+  if (session.mode === "oidc" && !session.authenticated) {
     return (
-      <main className="data-boundary" aria-live="polite">
-        <span className="brand-mark"><span /></span>
-        <p className="eyebrow">Synthetic shadow boundary</p>
-        <h1>{loadFailed ? "Shadow inventory is unavailable." : "Loading the read-only inventory snapshot."}</h1>
-        <p>
-          {loadFailed
-            ? "No inventory was rendered because the response could not be verified. Production writes remain disabled."
-            : "Dealer Studio will open after inventory, reconciliation, ingestion, and media-manifest evidence pass the read boundary."}
-        </p>
-        {loadFailed && (
-          <button type="button" className="button button--primary" onClick={() => setReloadToken((value) => value + 1)}>
-            Retry safe read
-          </button>
-        )}
+      <main className="studio-boundary">
+        <span aria-hidden="true">{brandInitials().slice(0, 1)}</span>
+        <h1>Open Studio from Business Center</h1>
+        <p>This {studioBrand.productName} workspace is linked to a client account in the <a href={studioBrand.commandCenterUrl}>configured command center</a>.</p>
+        {session.loginUrl
+          ? <a className="primary-action" href={session.loginUrl}>Continue with Business Center</a>
+          : <p role="alert">Choose the client’s 360 Studio project in Business Center to continue.</p>}
       </main>
     );
   }
 
-  if (path.startsWith("/viewer")) {
-    const item = inventoryData.items.find((candidate) => candidate.id === previewItemId) ?? inventoryData.items[0];
-    const manifest = inventoryData.mediaManifests.find(
-      (candidate) => candidate.itemId === item.id,
-    );
-    if (!manifest) throw new Error("Verified media manifest is unavailable for the preview item");
-    return <PublicViewer item={item} manifest={manifest} onBack={() => navigate("/")} />;
+  const editorMatch = path.match(/^\/studio\/([a-f0-9-]{36})$/);
+  let content;
+  if (editorMatch) {
+    content = <TourEditor session={session} tourId={editorMatch[1]} onBack={() => navigate("/")} onPreview={(id) => navigate(`/tour/${id}?preview=1`)} />;
+  } else if (viewerMatch) {
+    const preview = new URLSearchParams(window.location.search).get("preview") === "1";
+    content = <TourViewer tourId={viewerMatch[1]} preview={preview} onBack={() => preview ? navigate(`/studio/${viewerMatch[1]}`) : navigate("/")} />;
+  } else {
+    content = <TourDashboard session={session} onEdit={(id) => navigate(`/studio/${id}`)} onView={(id, preview) => navigate(`/tour/${id}${preview ? "?preview=1" : ""}`)} />;
   }
 
   return (
-    <DealerStudio
-      inventory={inventoryData.items}
-      mediaManifests={inventoryData.mediaManifests}
-      sourceMode={inventoryData.mode}
-      reconciliation={inventoryData.reconciliation}
-      latestIngestionRun={inventoryData.latestIngestionRun}
-      refreshStatus={refreshStatus}
-      onRefresh={refreshInventory}
-      onPreview={(item) => {
-        setPreviewItemId(item.id);
-        navigate("/viewer/synthetic");
-      }}
-    />
+    <>
+      <VendastaProductNavbar navigation={session.navigation} />
+      <div className="studio-product-root">{content}</div>
+    </>
   );
 }
