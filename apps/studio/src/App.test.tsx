@@ -67,12 +67,30 @@ describe("Avirasphere 360 Studio", () => {
 
     expect(await screen.findByRole("heading", { name: "My Tours" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Escalade interior" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "New Tour" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "View Escalade interior" })).toBeInTheDocument();
     expect(screen.queryByText(/inventory workflow/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/capture queue/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/synthetic shadow/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("opens the five-format creation picker before starting a project", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ items: [] }));
+    render(<App />);
+
+    await user.click((await screen.findAllByRole("button", { name: "Create" }))[0]);
+    const picker = screen.getByRole("dialog", { name: "What will you create today?" });
+    expect(within(picker).getByText("Pick a format to get started — you can switch anytime.")).toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /Virtual Tour/ })).toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /Video Tour/ })).toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /Photo Slideshow/ })).toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /Vehicle Spin/ })).toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /Product Spin/ })).toBeInTheDocument();
+    await user.click(within(picker).getByRole("button", { name: /Photo Slideshow/ }));
+    const wizard = screen.getByRole("dialog", { name: "Name your tour" });
+    expect(within(wizard).getByText("New Photo Slideshow")).toBeInTheDocument();
   });
 
   it("uses the CRM session as Studio access and shows the current Business Center project", async () => {
@@ -96,9 +114,11 @@ describe("Avirasphere 360 Studio", () => {
     });
     render(<App />);
 
-    expect(await screen.findByText("Business Center project · dealer-account-42")).toBeInTheDocument();
+    expect(await screen.findByText("Secure Business Center workspace")).toBeInTheDocument();
+    expect(screen.getByText("dealer-account-42")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Jordan Dealer · Sign out/ })).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: "New Tour" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Create" })[0]);
+    await user.click(within(screen.getByRole("dialog", { name: "What will you create today?" })).getByRole("button", { name: /Virtual Tour/ }));
     const dialog = screen.getByRole("dialog", { name: "Name your tour" });
     expect(within(dialog).queryByLabelText("Studio access password")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/belongs only to the current Business Center client account/)).toBeInTheDocument();
@@ -118,7 +138,8 @@ describe("Avirasphere 360 Studio", () => {
     });
     render(<App />);
 
-    await user.click((await screen.findAllByRole("button", { name: "New Tour" }))[0]);
+    await user.click((await screen.findAllByRole("button", { name: "Create" }))[0]);
+    await user.click(within(screen.getByRole("dialog", { name: "What will you create today?" })).getByRole("button", { name: /Virtual Tour/ }));
     const dialog = screen.getByRole("dialog", { name: "Name your tour" });
     await user.type(within(dialog).getByLabelText("Tour name"), "Escalade interior");
     await user.type(within(dialog).getByLabelText("Stock number or VIN Optional"), "SYN-26001");
@@ -128,7 +149,7 @@ describe("Avirasphere 360 Studio", () => {
     expect(screen.getByRole("dialog", { name: "Add your first scenes" })).toBeInTheDocument();
     await user.upload(screen.getByLabelText("Select tour media"), new File(["pano"], "showroom – pano.jpg", { type: "image/jpeg" }));
     expect(screen.getByText("showroom – pano.jpg")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Create Tour/ }));
+    await user.click(screen.getByRole("button", { name: /Create Virtual Tour/ }));
 
     expect(await screen.findByLabelText("Tour title")).toHaveValue("Escalade interior");
     expect(window.location.pathname).toBe(`/studio/${tourId}`);
@@ -164,7 +185,8 @@ describe("Avirasphere 360 Studio", () => {
     });
     render(<App />);
 
-    await user.click((await screen.findAllByRole("button", { name: "New Tour" }))[0]);
+    await user.click((await screen.findAllByRole("button", { name: "Create" }))[0]);
+    await user.click(within(screen.getByRole("dialog", { name: "What will you create today?" })).getByRole("button", { name: /Virtual Tour/ }));
     const dialog = screen.getByRole("dialog", { name: "Name your tour" });
     await user.type(within(dialog).getByLabelText("Tour name"), "Escalade interior");
     await user.type(within(dialog).getByLabelText("Studio access password"), uploadKey);
@@ -173,7 +195,7 @@ describe("Avirasphere 360 Studio", () => {
       new File(["driver"], "driver.jpg", { type: "image/jpeg" }),
       new File(["rear"], "rear.jpg", { type: "image/jpeg" }),
     ]);
-    await user.click(screen.getByRole("button", { name: /Create Tour/ }));
+    await user.click(screen.getByRole("button", { name: /Create Virtual Tour/ }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("1 image needs attention");
     expect(screen.getByText("Uploaded to saved draft")).toBeInTheDocument();

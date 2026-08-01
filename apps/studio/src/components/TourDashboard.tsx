@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { archiveTour, cloneTour, createTour, listTours, logoutStudioSession, MediaApiError, sceneAccept, sceneFileIssue, uploadTourScene, type StudioSession, type TourRecord, type TourSceneKind } from "../data/mediaApi";
+import { CreateExperienceDialog, experienceOptions, type ExperienceOption } from "./CreateExperienceDialog";
 import { Icon } from "./Icon";
-import { TourShareDialog } from "./TourShareDialog";
 import { MarketingShowcase } from "./MarketingShowcase";
+import { StudioOverview } from "./StudioOverview";
+import { StudioSidebar } from "./StudioSidebar";
+import { TourShareDialog } from "./TourShareDialog";
 
 export interface TourDashboardProps {
   readonly session: StudioSession;
@@ -12,6 +15,9 @@ export interface TourDashboardProps {
 
 type ProtectedAction = { readonly kind: "clone" | "archive"; readonly tour: TourRecord };
 type UploadStatus = "waiting" | "uploading" | "uploaded" | "failed";
+type TourFilter = "all" | "published" | "draft" | "google";
+type TourSort = "updated" | "title" | "created";
+type TourView = "grid" | "list";
 interface QueuedPanorama {
   readonly id: string;
   readonly file: File;
@@ -38,8 +44,13 @@ export function TourDashboard({ session, onEdit, onView }: TourDashboardProps) {
   const [tours, setTours] = useState<readonly TourRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [query, setQuery] = useState("");
+  const [tourFilter, setTourFilter] = useState<TourFilter>("all");
+  const [tourSort, setTourSort] = useState<TourSort>("updated");
+  const [tourView, setTourView] = useState<TourView>("grid");
   const [pageError, setPageError] = useState("");
   const [shareTour, setShareTour] = useState<TourRecord | null>(null);
+  const [createPickerOpen, setCreatePickerOpen] = useState(false);
+  const [experience, setExperience] = useState<ExperienceOption>(experienceOptions[0]);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [wizardKind, setWizardKind] = useState<TourSceneKind>("panorama");
@@ -70,16 +81,31 @@ export function TourDashboard({ session, onEdit, onView }: TourDashboardProps) {
 
   const filteredTours = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return tours;
-    return tours.filter((tour) => `${tour.title} ${tour.stockNumber}`.toLowerCase().includes(needle));
-  }, [query, tours]);
+    const matchesFilter = (tour: TourRecord) => tourFilter === "all"
+      || (tourFilter === "published" && tour.status === "published")
+      || (tourFilter === "draft" && tour.status === "draft")
+      || (tourFilter === "google" && Boolean(tour.googlePublication));
+    return tours
+      .filter((tour) => matchesFilter(tour) && (!needle || `${tour.title} ${tour.stockNumber}`.toLowerCase().includes(needle)))
+      .slice()
+      .sort((a, b) => tourSort === "title"
+        ? a.title.localeCompare(b.title)
+        : new Date(tourSort === "created" ? b.createdAt : b.updatedAt).getTime() - new Date(tourSort === "created" ? a.createdAt : a.updatedAt).getTime());
+  }, [query, tourFilter, tourSort, tours]);
 
-  const openWizard = () => {
+  const openCreate = (option?: ExperienceOption) => {
+    if (option) openWizard(option);
+    else setCreatePickerOpen(true);
+  };
+
+  const openWizard = (option: ExperienceOption) => {
+    setCreatePickerOpen(false);
+    setExperience(option);
     setWizardStep(1);
     setTourTitle("");
     setStockNumber("");
     setUploads([]);
-    setWizardKind("panorama");
+    setWizardKind(option.sceneKind);
     setFileNotice("");
     setCreatedDraft(null);
     setWizardKey(window.sessionStorage.getItem(accessStorageKey) ?? "");
@@ -198,64 +224,84 @@ export function TourDashboard({ session, onEdit, onView }: TourDashboardProps) {
   };
 
   return (
-    <main className="tour-dashboard">
-      <header className="dashboard-nav">
-        <a className="studio-brand" href="/" aria-label="Avirasphere Studio home"><span className="studio-brand__symbol"><span /></span><span><strong>AVIRASPHERE</strong><small>360 Studio</small></span></a>
-        <nav aria-label="Studio navigation"><a href="/" aria-current="page">My Tours</a></nav>
-        <div className="dashboard-nav__actions">
-          {usesSso
-            ? <button type="button" className="access-button" onClick={() => void signOut()} title={`Business Center account ${session.principal?.accountId ?? ""}`}><Icon name="lock" /> {session.principal?.name || "Business Center"} · Sign out</button>
-            : <button type="button" className="access-button" onClick={() => setAccessOpen(true)}><Icon name="lock" /> Studio access</button>}
-          <button type="button" className="primary-action" onClick={openWizard}><Icon name="plus" /> New Tour</button>
-          <span className="avatar" aria-label={usesSso ? session.principal?.name || "Business Center account" : "Avirasphere account"}>{usesSso ? initials(session.principal?.name || "") : "A"}</span>
-        </div>
-      </header>
+    <main className="tour-dashboard tour-dashboard--workspace">
+      <StudioSidebar session={session} usesSso={usesSso} onCreate={() => openCreate()} onOpenAccess={() => setAccessOpen(true)} onSignOut={() => void signOut()} />
 
-      <section className="dashboard-content">
-        <div className="dashboard-heading">
-          <div><p>{usesSso ? `Business Center project · ${session.principal?.accountId}` : "360° experiences"}</p><h1>My Tours</h1><span>Create, edit, publish, and embed your vehicle panoramas.</span></div>
-          <button type="button" className="primary-action primary-action--large" onClick={openWizard}><Icon name="plus" /> New Tour</button>
-        </div>
-
-        <MarketingShowcase />
-
-        <div className="tour-search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search tours" aria-label="Search tours" />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><Icon name="close" /></button>}</div>
-        {pageError && <p className="dashboard-alert" role="alert">{pageError}</p>}
-
-        {loadState === "loading" && <div className="dashboard-state" role="status"><span className="spinner" /><h2>Loading your tours</h2></div>}
-        {loadState === "failed" && <div className="dashboard-state"><Icon name="warning" /><h2>Tour library unavailable</h2><p>The Studio could not load the tour library.</p><button type="button" className="secondary-action" onClick={load}>Try again</button></div>}
-        {loadState === "ready" && filteredTours.length === 0 && <div className="dashboard-state dashboard-state--empty"><span><Icon name="panorama" /></span><h2>{query ? "No tours match your search" : "Create your first 360° tour"}</h2><p>{query ? "Try a different tour name or stock number." : "Upload stitched 2:1 JPEG panoramas from your Insta360 camera."}</p>{!query && <button type="button" className="primary-action" onClick={openWizard}><Icon name="plus" /> New Tour</button>}</div>}
-
-        {loadState === "ready" && filteredTours.length > 0 && (
-          <div className="tour-grid" aria-label="Tour library">
-            {filteredTours.map((tour) => (
-              <article className="tour-card" key={tour.id}>
-                <button type="button" className="tour-card__cover" onClick={() => onView(tour.id, tour.status === "draft")} aria-label={`View ${tour.title}`}>
-                  {tour.coverUrl ? <img src={tour.coverUrl} alt="" loading="lazy" /> : <span><Icon name="panorama" /></span>}
-                  <i data-status={tour.status}>{tour.status === "published" ? "Published" : "Draft"}</i>
-                  <b><Icon name="eye" /></b>
-                </button>
-                <div className="tour-card__body">
-                  <div><h2>{tour.title}</h2><p>{tour.stockNumber || "No inventory ID"} · {tour.scenes.length} {tour.scenes.length === 1 ? "scene" : "scenes"}</p></div>
-                  <small>{tour.hasUnpublishedChanges && tour.status === "published" ? "Unpublished changes · " : ""}Updated {formatDate(tour.updatedAt)}</small>
-                </div>
-                <footer>
-                  <button type="button" onClick={() => onView(tour.id, tour.status === "draft")}><Icon name="eye" /> View</button>
-                  <button type="button" disabled={tour.legacy} onClick={() => onEdit(tour.id)}><Icon name="settings" /> Edit</button>
-                  <button type="button" disabled={tour.status !== "published"} onClick={() => setShareTour(tour)}><Icon name="share" /> Share</button>
-                  <button type="button" disabled={tour.legacy || busyTourId === tour.id} onClick={() => requestProtected({ kind: "clone", tour })}><Icon name="copy" /> Clone</button>
-                  <button type="button" disabled={tour.legacy || busyTourId === tour.id} className="danger-link" onClick={() => setDeleteTour(tour)}><Icon name="trash" /> Delete</button>
-                </footer>
-              </article>
-            ))}
+      <section className="studio-workspace">
+        <header className="dashboard-nav studio-topbar">
+          <div className="studio-topbar__title"><small>Your Studio</small><strong>{usesSso ? session.principal?.name || "Business Center" : "Avirasphere workspace"}</strong></div>
+          <div className="studio-topbar__search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search your tours" aria-label="Search tours" />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><Icon name="close" /></button>}</div>
+          <div className="dashboard-nav__actions">
+            <a className="topbar-icon" href="#create" aria-label="Getting started" title="Getting started"><Icon name="check" /></a>
+            <button type="button" className="topbar-icon" aria-label="Notifications" title="Notifications"><Icon name="info" /></button>
+            <button type="button" className="primary-action" onClick={() => openCreate()}><Icon name="plus" /> Create</button>
+            <button type="button" className="avatar avatar--button" aria-label={usesSso ? `${session.principal?.name || "Business Center"} · Sign out` : "Open Studio access"} onClick={usesSso ? () => void signOut() : () => setAccessOpen(true)}>{usesSso ? initials(session.principal?.name || "") : "A"}</button>
           </div>
-        )}
+        </header>
+
+        <div className="dashboard-content">
+          {usesSso && <p className="business-center-context"><Icon name="shield" /> Secure Business Center workspace <span>{session.principal?.accountId}</span></p>}
+          <StudioOverview tours={tours} onCreate={openCreate} />
+
+          <section className="tour-library" id="tours" aria-labelledby="tour-library-title">
+            <header className="tour-library__header">
+              <div><span>Your work</span><h2 id="tour-library-title">My Tours</h2></div>
+              <div className="tour-library__view" aria-label="Tour view">
+                <button type="button" aria-label="Grid view" aria-pressed={tourView === "grid"} onClick={() => setTourView("grid")}><Icon name="grid" /></button>
+                <button type="button" aria-label="List view" aria-pressed={tourView === "list"} onClick={() => setTourView("list")}><Icon name="menu" /></button>
+              </div>
+            </header>
+
+            <div className="tour-library__tabs" role="tablist" aria-label="Filter tours">
+              {([['all', 'My Tours'], ['published', 'Published'], ['draft', 'Drafts'], ['google', 'Published to GSV']] as const).map(([value, label]) => <button type="button" role="tab" aria-selected={tourFilter === value} key={value} onClick={() => setTourFilter(value)}>{label}{value === "all" && <span>{tours.length}</span>}</button>)}
+            </div>
+
+            <div className="tour-library__toolbar">
+              <div className="tour-search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search by name, stock, or VIN" aria-label="Search tour library" />{query && <button type="button" aria-label="Clear library search" onClick={() => setQuery("")}><Icon name="close" /></button>}</div>
+              <label>Sort by<select aria-label="Sort tours" value={tourSort} onChange={(event) => setTourSort(event.currentTarget.value as TourSort)}><option value="updated">Recently updated</option><option value="created">Newest created</option><option value="title">Name A–Z</option></select></label>
+            </div>
+
+            {pageError && <p className="dashboard-alert" role="alert">{pageError}</p>}
+            {loadState === "loading" && <div className="dashboard-state" role="status"><span className="spinner" /><h2>Loading your tours</h2></div>}
+            {loadState === "failed" && <div className="dashboard-state"><Icon name="warning" /><h2>Tour library unavailable</h2><p>The Studio could not load the tour library.</p><button type="button" className="secondary-action" onClick={load}>Try again</button></div>}
+            {loadState === "ready" && filteredTours.length === 0 && <div className="dashboard-state dashboard-state--empty"><span><Icon name="panorama" /></span><h2>{query || tourFilter !== "all" ? "No tours match this view" : "Create your first immersive experience"}</h2><p>{query || tourFilter !== "all" ? "Try another search or choose My Tours." : "Start with a 360° tour, video, slideshow, or interactive spin."}</p>{!query && tourFilter === "all" && <button type="button" className="primary-action" onClick={() => openCreate()}><Icon name="plus" /> Create</button>}</div>}
+
+            {loadState === "ready" && filteredTours.length > 0 && (
+              <div className={`tour-grid${tourView === "list" ? " tour-grid--list" : ""}`} aria-label="Tour library">
+                {filteredTours.map((tour) => (
+                  <article className="tour-card" key={tour.id}>
+                    <button type="button" className="tour-card__cover" onClick={() => onView(tour.id, tour.status === "draft")} aria-label={`View ${tour.title}`}>
+                      {tour.coverUrl ? <img src={tour.coverUrl} alt="" loading="lazy" /> : <span><Icon name="panorama" /></span>}
+                      <i data-status={tour.status}>{tour.status === "published" ? "Published" : "Draft"}</i>
+                      <b><Icon name="eye" /></b>
+                    </button>
+                    <div className="tour-card__body">
+                      <div><h3>{tour.title}</h3><p>{tour.stockNumber || "No inventory ID"} · {tour.scenes.length} {tour.scenes.length === 1 ? "scene" : "scenes"}</p></div>
+                      <small>{tour.hasUnpublishedChanges && tour.status === "published" ? "Unpublished changes · " : ""}Updated {formatDate(tour.updatedAt)}</small>
+                    </div>
+                    <footer>
+                      <button type="button" onClick={() => onView(tour.id, tour.status === "draft")}><Icon name="eye" /> View</button>
+                      <button type="button" disabled={tour.legacy} onClick={() => onEdit(tour.id)}><Icon name="settings" /> Edit</button>
+                      <button type="button" disabled={tour.status !== "published"} onClick={() => setShareTour(tour)}><Icon name="share" /> Share</button>
+                      <button type="button" disabled={tour.legacy || busyTourId === tour.id} onClick={() => requestProtected({ kind: "clone", tour })}><Icon name="copy" /> Clone</button>
+                      <button type="button" disabled={tour.legacy || busyTourId === tour.id} className="danger-link" onClick={() => setDeleteTour(tour)}><Icon name="trash" /> Delete</button>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="studio-growth" aria-labelledby="studio-growth-title"><header><span>Built for your business</span><h2 id="studio-growth-title">Turn immersive media into measurable attention.</h2></header><MarketingShowcase /></section>
+        </div>
       </section>
+
+      {createPickerOpen && <CreateExperienceDialog onChoose={openWizard} onClose={() => setCreatePickerOpen(false)} />}
 
       {wizardOpen && (
         <div className="dialog-scrim" role="presentation">
           <section className="new-tour-dialog" role="dialog" aria-modal="true" aria-labelledby="new-tour-title">
-            <header><div><span>{wizardStep}</span><div><small>New Tour</small><h2 id="new-tour-title">{wizardStep === 1 ? "Name your tour" : "Add your first scenes"}</h2></div></div><button type="button" className="round-button" aria-label="Close new tour" disabled={createState.busy} onClick={() => setWizardOpen(false)}><Icon name="close" /></button></header>
+            <header><div><span>{wizardStep}</span><div><small>New {experience.label}</small><h2 id="new-tour-title">{wizardStep === 1 ? "Name your tour" : "Add your first scenes"}</h2></div></div><button type="button" className="round-button" aria-label="Close creation wizard" disabled={createState.busy} onClick={() => setWizardOpen(false)}><Icon name="close" /></button></header>
             <div className="new-tour-progress"><span data-active="true" /><span data-active={wizardStep === 2 || undefined} /></div>
             {wizardStep === 1 ? (
               <div className="new-tour-dialog__body">
@@ -300,7 +346,7 @@ export function TourDashboard({ session, onEdit, onView }: TourDashboardProps) {
               {wizardStep === 2 ? <button type="button" className="secondary-action" disabled={createState.busy || Boolean(createdDraft)} onClick={() => setWizardStep(1)}>Back</button> : <span />}
               <div className="new-tour-dialog__actions">
                 {wizardStep === 2 && createdDraft && <button type="button" className="secondary-action" disabled={createState.busy} onClick={openCreatedDraft}>Open saved draft</button>}
-                <button type="button" className="primary-action" disabled={createState.busy || !tourTitle.trim() || (!usesSso && wizardKey.length < 24) || (wizardStep === 2 && !uploads.some((upload) => upload.status !== "uploaded"))} onClick={() => wizardStep === 1 ? setWizardStep(2) : void buildTour()}>{wizardStep === 1 ? <>Next <Icon name="chevronRight" /></> : createState.busy ? "Uploading…" : createdDraft && uploads.some((upload) => upload.status === "failed") ? <>Retry failed uploads <Icon name="refresh" /></> : <>Create Tour <Icon name="arrow" /></>}</button>
+                <button type="button" className="primary-action" disabled={createState.busy || !tourTitle.trim() || (!usesSso && wizardKey.length < 24) || (wizardStep === 2 && !uploads.some((upload) => upload.status !== "uploaded"))} onClick={() => wizardStep === 1 ? setWizardStep(2) : void buildTour()}>{wizardStep === 1 ? <>Next <Icon name="chevronRight" /></> : createState.busy ? "Uploading…" : createdDraft && uploads.some((upload) => upload.status === "failed") ? <>Retry failed uploads <Icon name="refresh" /></> : <>Create {experience.label} <Icon name="arrow" /></>}</button>
               </div>
             </footer>
           </section>

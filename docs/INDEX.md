@@ -1,6 +1,6 @@
 # Application index and sitemap
 
-Last updated: 2026-07-30.
+Last updated: 2026-08-01.
 
 This is the canonical index for the implementation workspace. It complements the broader public-site and feature corpus in `/Users/ansonmaddox/projects/cloudpano-cleanroom-analysis/index`.
 
@@ -8,7 +8,7 @@ This is the canonical index for the implementation workspace. It complements the
 
 | Route | Surface | Primary actions | Production mutation |
 | --- | --- | --- | --- |
-| `/` | My Tours | search visual tour cards; create, view, edit, share, clone, or archive a tour | Authenticated create/clone/archive through the VPS media API |
+| `/` | Studio dashboard | review project metrics; choose among five creation formats; search, filter, sort, view, edit, share, clone, or archive tours | Authenticated create/clone/archive through the VPS media API |
 | `/studio/{tourId}` | Tour Studio | add/reorder/rename panoramas, car spins, and images; set views and north points; add link/infospots; configure, preview, host, and publish to Google | Authenticated draft saves, hosted revisions, and explicitly confirmed Google publication |
 | `/tour/{tourId}?preview=1` | Draft preview | test the current scene order, camera, hotspots, and viewer settings | None |
 | `/tour/{tourId}` | Public tour viewer | navigate scenes and hotspots; enter fullscreen; open sharing | None; reads active immutable revision |
@@ -117,7 +117,7 @@ Even when those conditions pass, the current publish control remains disabled be
 ## Test index
 
 - `packages/contracts/src/index.test.ts` — queue filtering, publish gates, next actions, strict media-manifest/asset validation, and delivery-fallback selection.
-- `apps/studio/src/App.test.tsx` — focused tour library, CRM session presentation, two-step creation, multi-scene linking/linkback, publishing, share/embed output, and public scene navigation.
+- `apps/studio/src/App.test.tsx` — dashboard shell, five-format creation picker, CRM session presentation, two-step creation, multi-scene linking/linkback, publishing, share/embed output, and public scene navigation.
 - `apps/studio/src/components/panoControls.test.ts` — FOV bounds, FOV-aware drag sensitivity, wheel normalization, pinch zoom, damping, and smoothing.
 - `apps/media-api/src/app.test.ts` — OIDC login and tenant isolation, access-key authentication, equirectangular validation, real spin-frame delivery, Google configuration gates, multi-scene draft persistence, stable immutable public revisions, derivative delivery, cloning, archive, and legacy compatibility.
 - `packages/local-read-auth/src/index.test.ts` — private file mode, idempotent generation, malformed/different token rejection.
@@ -134,6 +134,7 @@ Even when those conditions pass, the current publish control remains disabled be
 - [Architecture](architecture.md)
 - [Business Center SSO and project setup](business-center-sso.md)
 - [CloudPano Studio behavior map](cloudstudio-map.md)
+- [Avirasphere Studio parity map](cloudpano-parity-spec.md)
 - [Next production slice](next-production-slice.md)
 - [Repository overview](../README.md)
 - [Shared Codex/Claude operating contract](../AGENTS.md)

@@ -109,8 +109,8 @@ It prints a redacted JSON report, changes nothing, and exits nonzero when a loca
 
 ## Product foundation delivered
 
-- CloudPano-shaped My Tours card dashboard with New Tour, View, Edit, Share, Clone, and recoverable Delete actions.
-- Two-step New Tour flow: name/inventory reference, then stitched panoramas, vehicle walkaround videos, or flat images.
+- Avirasphere-branded Studio dashboard with account navigation, real project metrics, five creation formats, search/filter/sort, grid/list views, and View, Edit, Share, Clone, and recoverable Delete actions.
+- Five-format creation picker for virtual tours, video tours, photo slideshows, vehicle spins, and product spins, connected to the existing two-step title/media flow.
 - Authenticated VPS validation for true 2:1 equirectangular JPEGs from Insta360 cameras.
 - Real MP4/MOV vehicle spins with bounded FFprobe validation, FFmpeg frame extraction, drag/touch/keyboard/scrubber controls, adjacent-frame preloading, and preserved private source video.
 - Preserved originals and immutable panorama, flat-image, and spin-frame derivatives.
