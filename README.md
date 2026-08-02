@@ -1,17 +1,21 @@
 <p align="center">
-  <img src="apps/studio/public/marketing/avirasphere-360-studio-banner.png" alt="Avirasphere 360 Studio" width="100%">
+  <img src="apps/studio/public/marketing/avirasphere-github-cover-v2.png" alt="Avirasphere 360 Studio immersive-tour production platform" width="100%">
 </p>
 
 <h1 align="center">Avirasphere 360 Studio</h1>
 
 <p align="center">
-  Create, publish, share, and measure immersive tours from one client-owned platform.
+  Create, publish, share, and measure immersive experiences from one client-owned platform.
 </p>
 
 <p align="center">
   <a href="https://avirasphere.com"><strong>Website</strong></a>
   ·
   <a href="docs/client-handoff.md"><strong>Client handoff</strong></a>
+  ·
+  <a href="docs/brand-assets.md"><strong>Brand kit</strong></a>
+  ·
+  <a href="#product-workflow"><strong>Product tour</strong></a>
   ·
   <a href="apps/media-api/openapi.json"><strong>API contract</strong></a>
   ·
@@ -22,48 +26,74 @@
   <a href="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml">
     <img src="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml/badge.svg?branch=main" alt="Quality checks">
   </a>
+  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22 or newer">
+  <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript strict mode">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1020" alt="React 19">
+  <img src="https://img.shields.io/badge/Three.js-immersive-111111?logo=threedotjs&logoColor=white" alt="Three.js immersive viewer">
+  <img src="https://img.shields.io/badge/deployment-self--hosted-6D5EF9" alt="Self-hosted deployment">
 </p>
 
-Avirasphere 360 Studio is a self-hosted, white-label platform for immersive-tour production. It combines a polished React workspace, an account-scoped media service, durable client-owned storage, secure publishing, analytics, lead capture, and optional command-center and Google integrations.
+Avirasphere 360 Studio is a self-hosted, white-label production stack for branded property tours, photo experiences, vehicle spins, and product spins. The repository brings the Studio workspace, public viewer, account-scoped media service, deployment configuration, API contract, and handoff documentation together in one import-ready product.
+
+| Production Studio | Client-facing experiences | Ownership and operations |
+| --- | --- | --- |
+| Upload, validate, order, edit, connect, preview, and publish | Responsive panorama, slideshow, and spin viewers with branded or MLS-safe sharing | Client-controlled source, identity, domain, persistent media, backups, and deployment |
 
 > [!NOTE]
 > Direct, context-free visits to the Avirasphere Studio root redirect to [avirasphere.com](https://avirasphere.com). Business Center launches, signed Studio sessions, editor and viewer routes, health checks, authentication, media APIs, and stored media remain available.
 
-## One workflow, from upload to insight
+<a id="product-workflow"></a>
 
-| Create | Shape | Publish and grow |
+## One workflow—from capture to insight
+
+<p align="center">
+  <img src="apps/studio/public/marketing/avirasphere-workflow-creative.png" alt="Avirasphere workflow from immersive media upload through editing, publishing, analytics, and lead capture" width="100%">
+</p>
+
+<p align="center"><sub>Capture and upload → shape the experience → publish, share, and learn</sub></p>
+
+| Capture and create | Direct and publish | Measure and own |
 | --- | --- | --- |
-| Panorama tours, photo slideshows, vehicle spins, and product spins | Scene ordering, fast rename, initial view, north point, hotspots, infospots, and automatic linkbacks | Immutable revisions, branded and MLS-safe links, embeds, analytics, leads, collections, archive, and restore |
+| Bring in panoramic scenes, photo sets, vehicle sequences, product imagery, or spin video | Set the initial view and north point, reorder scenes, add scene links and infospots, preview privately, then publish an immutable revision | Share direct, embedded, social, fullscreen, or unbranded links; collect views and leads; keep source, storage, and deployment under client control |
 
-<table>
-  <tr>
-    <td width="50%"><img src="apps/studio/public/marketing/avirasphere-360-studio-hero.png" alt="Avirasphere 360 Studio product overview"></td>
-    <td width="50%"><img src="apps/studio/public/marketing/avirasphere-360-studio-social-square.png" alt="Avirasphere 360 Studio campaign creative"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Tour production workspace</sub></td>
-    <td align="center"><sub>Client-ready campaign creative</sub></td>
-  </tr>
-</table>
+## What ships today
 
-## Production-backed capabilities
+| Area | Production capability | Status |
+| --- | --- | --- |
+| Workspace | Account-scoped dashboard, search, filters, sorting, and grid/list views | Included |
+| Creation | Multi-scene upload, validation, ordering, retry, and partial-draft recovery | Included |
+| Formats | Panorama tours, photo slideshows, vehicle spins, and product spins | Included |
+| Direction | Initial view, north point, scene links, automatic linkbacks, and infospots | Included |
+| Publishing | Private preview and immutable published revisions | Included |
+| Distribution | Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Included |
+| Growth | Public-view analytics, account reporting, viewer lead capture, and private lead inbox | Included |
+| Organization | Account-scoped collections, archive, and restore | Included |
+| Google | Places and Street View publishing | Credentials required |
+| Identity | OIDC, tenant isolation, and contextual command-center launch | Identity configuration required |
+| White label | Product name, logo, domain, banner, and sales sheet | Configuration included |
 
-| Capability | Availability |
+External dependencies are explicit: Google publishing requires credentials, OIDC requires client identity configuration, and optional lead delivery requires a destination. Commerce, community, generated-media, floor-plan, referral, and other hosted-service controls remain documented integration boundaries. See the [capability matrix](docs/studio-parity-matrix.md) and [surface audit](docs/studio-surface-audit.md) for the evidence-based status of every surface.
+
+## Ownership is part of the architecture
+
+```mermaid
+flowchart LR
+    A["Command center / OIDC"] --> B["React Studio"]
+    B --> C["Account-scoped media API"]
+    C --> D[("Client-owned media data")]
+    B --> E["Public experience viewer"]
+    E --> C
+    C -. optional .-> F["Google publishing"]
+    C -. optional .-> G["Lead delivery"]
+```
+
+| You control | What transfers with the repository |
 | --- | --- |
-| Account-scoped dashboard, search, filters, sorting, and grid/list views | Included |
-| Multi-scene upload, validation, ordering, retry, and partial-draft recovery | Included |
-| Panorama tours, photo slideshows, vehicle spins, and product spins | Included |
-| Initial view, north point, scene links, automatic linkbacks, and infospots | Included |
-| Private preview and immutable published revisions | Included |
-| Direct, iframe, social, fullscreen, and MLS-safe unbranded sharing | Included |
-| Public-view analytics and account reporting | Included |
-| Viewer lead capture, private inbox, and optional command-center delivery | Included |
-| Account-scoped collections, archive, and restore | Included |
-| Google Places and Street View publishing | Credentials required |
-| OIDC, tenant isolation, and contextual command-center launch | Identity configuration required |
-| Brand, product name, logo, domain, banner, and sales sheet | White-label configuration included |
-
-Commerce, community, generated-media, floor-plan, referral, and other hosted-service controls are documented integration boundaries. The interface identifies their readiness instead of presenting an unconnected service as live. See the [capability matrix](docs/studio-parity-matrix.md) and [surface audit](docs/studio-surface-audit.md) for the complete, evidence-based status.
+| Product source | TypeScript workspace, tests, build scripts, API contract, and deployment manifests |
+| Brand and routes | Product name, logo, domain, dashboard creative, command-center URL, and public origins |
+| Identity and access | OIDC configuration, account isolation, signed Studio sessions, and service secrets |
+| Product data | Preserved sources, derivatives, drafts, published revisions, analytics, leads, collections, and archive metadata |
+| Operations | Docker Compose stack, health checks, security headers, storage wiring, backup guidance, and acceptance runbook |
 
 ## Quick start
 
@@ -142,7 +172,22 @@ The overlay mounts [nginx.redirect.conf](deploy/nginx.redirect.conf). It serves 
 
 Vite values are compiled into the Studio image, so changing them requires a `studio` rebuild. Secrets are server-only and must never use a `VITE_` prefix.
 
-## Architecture and ownership
+## Included brand kit
+
+<table>
+  <tr>
+    <td width="66%"><img src="apps/studio/public/marketing/avirasphere-360-studio-hero.png" alt="Avirasphere 360 Studio product campaign hero"></td>
+    <td width="34%"><img src="apps/studio/public/marketing/avirasphere-360-studio-social-square.png" alt="Avirasphere 360 Studio square campaign creative"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Product campaign hero</sub></td>
+    <td align="center"><sub>Square social creative</sub></td>
+  </tr>
+</table>
+
+The repository includes the ultrawide GitHub cover, workflow creative, dashboard banner, campaign hero, square social artwork, and a client-ready [sales sheet](apps/studio/public/marketing/Avirasphere-360-Studio-Sales-Sheet.pdf). The image set is original, unbranded by third parties, and ready to replace through white-label configuration.
+
+## Repository map
 
 - `apps/studio` — dashboard, creation flow, editor, public viewer, Lead Gen, reports, and sharing.
 - `apps/media-api` — account-scoped persistence, processing, publishing, analytics, leads, collections, SSO, and Google integration.

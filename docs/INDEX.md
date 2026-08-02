@@ -139,6 +139,7 @@ Even when those conditions pass, the current publish control remains disabled be
 
 - [Architecture](architecture.md)
 - [Client import and handoff](client-handoff.md)
+- [Brand and creative assets](brand-assets.md)
 - [Business Center SSO and project setup](business-center-sso.md)
 - [360 Studio behavior map](studio-behavior-map.md)
 - [Avirasphere Studio capability matrix](studio-parity-matrix.md)
@@ -150,4 +151,4 @@ Even when those conditions pass, the current publish control remains disabled be
 
 ## Product visuals
 
-Current, PII-free product visuals used by the repository overview are committed beneath `apps/studio/public/marketing/`. Transient browser QA artifacts remain outside the product source.
+Current, PII-free product visuals used by the repository overview are committed beneath `apps/studio/public/marketing/`. Dimensions, intended uses, and replacement guidance are documented in [Brand and creative assets](brand-assets.md). Transient browser QA artifacts remain outside the product source.
