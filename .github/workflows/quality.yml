@@ -24,6 +24,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm run check:redirect
       - run: npm audit --audit-level=high
       - name: Write audit summary
         if: always()
@@ -32,7 +33,7 @@ jobs:
             echo "## Avirasphere quality audit"
             echo
             echo "- Trigger: \`${{ github.event_name }}\`"
-            echo "- Scope: type checks, unit tests, production build, and high-severity dependency audit"
+            echo "- Scope: type checks, unit tests, production build, redirect/SSO routing smoke, and high-severity dependency audit"
             echo "- Mutations: none"
             echo "- Deployment access: none"
           } >> "$GITHUB_STEP_SUMMARY"

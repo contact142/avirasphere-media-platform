@@ -33,7 +33,7 @@ export function App(_props: AppProps = {}) {
     if (publicViewer || legacyMatch) return;
     let active = true;
     const search = new URLSearchParams(window.location.search);
-    const accountId = search.get("accountId") ?? "";
+    const accountId = search.get("accountId") ?? search.get("account_id") ?? "";
     const returnTo = `${window.location.pathname}${window.location.search}`;
     void getStudioSession(accountId, returnTo).then((next) => {
       if (active) setSession(next);

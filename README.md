@@ -27,7 +27,7 @@
 Avirasphere 360 Studio is a self-hosted, white-label platform for immersive-tour production. It combines a polished React workspace, an account-scoped media service, durable client-owned storage, secure publishing, analytics, lead capture, and optional command-center and Google integrations.
 
 > [!NOTE]
-> The Avirasphere Studio host currently redirects browser traffic to [avirasphere.com](https://avirasphere.com). The application source remains ready for client-owned deployments, and the redirect does not intercept health, authentication, media API, or stored-media routes.
+> Direct, context-free visits to the Avirasphere Studio root redirect to [avirasphere.com](https://avirasphere.com). Business Center launches, signed Studio sessions, editor and viewer routes, health checks, authentication, media APIs, and stored media remain available.
 
 ## One workflow, from upload to insight
 
@@ -115,7 +115,7 @@ The full ownership and acceptance procedure is in [Client import and handoff](do
 
 ### Avirasphere website redirect
 
-The production Avirasphere Studio hostname uses the supplied Compose overlay to redirect its browser UI to the company website:
+The production Avirasphere Studio hostname uses the supplied Compose overlay to redirect context-free root visits to the company website:
 
 ```bash
 docker compose --env-file .env \
@@ -124,7 +124,7 @@ docker compose --env-file .env \
   up -d --no-deps studio
 ```
 
-The overlay mounts [nginx.redirect.conf](deploy/nginx.redirect.conf). It retains `/healthz`; Traefik’s higher-priority backend router continues to own `/api/v1/auth`, `/api/v1/media`, and `/media/`. Client deployments that should serve Studio simply omit the redirect overlay.
+The overlay mounts [nginx.redirect.conf](deploy/nginx.redirect.conf). It serves the application when a Business Center account parameter or signed Studio session is present, keeps editor and public-viewer routes available, and retains `/healthz`. Traefik’s higher-priority backend router continues to own `/api/v1/auth`, `/api/v1/media`, and `/media/`. Client deployments that should expose Studio directly simply omit the redirect overlay.
 
 ## White-label configuration
 

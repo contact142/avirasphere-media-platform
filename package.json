@@ -13,6 +13,7 @@
     "start:api": "npm run start --workspace @avirasphere/shadow-api",
     "start:media-api": "npm run start --workspace @avirasphere/media-api",
     "build": "npm run build --workspace @avirasphere/dealer-studio",
+    "check:redirect": "sh deploy/smoke-redirect.sh",
     "preview": "npm run preview --workspace @avirasphere/dealer-studio",
     "readiness": "tsx packages/readiness-audit/src/cli.ts",
     "readiness:rendered": "tsx packages/readiness-audit/src/renderedSmokeCli.ts",
