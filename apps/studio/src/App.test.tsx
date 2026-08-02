@@ -192,6 +192,32 @@ describe("Avirasphere 360 Studio", () => {
     expect(within(dialog).getByText(/belongs only to the current Business Center client account/)).toBeInTheDocument();
   });
 
+  it("accepts the Business Center account_id launch parameter", async () => {
+    window.history.replaceState({}, "", "/?account_id=dealer-account-42");
+    let sessionRequest = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/v1/auth/session")) {
+        sessionRequest = url;
+        return json({
+          mode: "oidc",
+          authenticated: false,
+          loginUrl: "/api/v1/auth/login?accountId=dealer-account-42&returnTo=%2F",
+        });
+      }
+      if (url === "/api/v1/media/tours?includeArchived=1") return json({ items: [] });
+      if (url === "/api/v1/media/analytics") return json({ totalViews: 0, viewsThisMonth: 0, byTour: {} });
+      return json({ code: "not_found", message: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Open Studio from Business Center" })).toBeInTheDocument();
+    const requestUrl = new URL(sessionRequest, "https://studio.avirasphere.test");
+    expect(requestUrl.searchParams.get("accountId")).toBe("dealer-account-42");
+    expect(requestUrl.searchParams.get("returnTo")).toBe("/?account_id=dealer-account-42");
+  });
+
   it("uses the two-step New Tour flow to create a tour and upload a true 2:1 panorama", async () => {
     const user = userEvent.setup();
     const emptyTour = tour({ scenes: [], initialSceneId: null, coverUrl: null });

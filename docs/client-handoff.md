@@ -130,7 +130,7 @@ The request uses `Authorization: Bearer <LEAD_WEBHOOK_SECRET>` when a secret is 
 
 The included Compose stack assumes an existing Traefik network/router environment. Adapt the labels if the client uses another ingress.
 
-The base stack serves the complete Studio application. Do not include `deploy/docker-compose.redirect.yml` in a client launch; that optional overlay is reserved for retiring the Avirasphere-hosted UI in favor of the company website.
+The base stack serves the complete Studio application. Do not include `deploy/docker-compose.redirect.yml` in a client launch; that optional overlay is reserved for redirecting context-free visits to the Avirasphere-hosted root while retaining its SSO and viewer routes.
 
 ```bash
 npm ci

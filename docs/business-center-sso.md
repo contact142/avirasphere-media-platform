@@ -53,6 +53,8 @@ Create or edit the custom product and choose OAuth2 for Product Access. Use this
 https://studio.avirasphere.com/api/v1/auth/login?accountId=<accountId>&returnTo=/
 ```
 
+When `deploy/docker-compose.redirect.yml` is enabled on the Avirasphere host, the Nginx overlay must preserve this flow. It serves `/` when the callback-created `avirasphere_studio_session` cookie or an account launch parameter is present, while redirecting only a context-free root visit to the company website. An unconditional root redirect breaks the post-login return path.
+
 Use this callback when generating the OAuth client:
 
 ```text
