@@ -2,6 +2,13 @@
 
 > Historical research plan: this document describes the retained synthetic inventory/shadow-service work, not the current 360 Studio production handoff. For the active client product, use [Client import and handoff](client-handoff.md) and [Avirasphere Studio capability matrix](studio-parity-matrix.md).
 
+## 2026-10-30 maintenance status
+
+- `Quality` CI was red from 2026-10-06: high-severity `npm audit` findings (vite/launch-editor, sharp, undici, source-map-js) plus an intermittent snapshot-history ordering test. Both are fixed on branch `finish/2026-10-30`; `npm run check`, `check:redirect` and `npm audit --audit-level=high` pass on Node 24.
+- The phone top bar now keeps Create and Studio access visible below 760px.
+- Local end-to-end run (media API + Studio, synthetic panorama only): create, upload, edit, publish, public viewer (desktop and 390px), view analytics and viewer lead capture all passed.
+- Production (`studio.avirasphere.com`) still runs the 2026-08-02 build from `/opt/avirasphere-media-platform`, which is not a git checkout and predates PRs #5 and #6. Next safe action: merge this branch, then rebuild `studio` and `media-api` from a clean checkout of `main` with the operator's approval.
+
 ## Outcome
 
 Replace synthetic fixture reads with a controlled, read-only shadow feed for a small Dykes inventory cohort while keeping every production mutation disabled. The existing Dykes vehicle page and still gallery remain authoritative and unchanged.
