@@ -797,7 +797,7 @@ export class SqliteShadowInventoryRepository implements ShadowInventoryRepositor
       SELECT id, tenant_id, source_id, source_cursor, observed_at, payload_sha256, imported_at
       FROM shadow_snapshot_history
       WHERE tenant_id = ?
-      ORDER BY imported_at, id
+      ORDER BY imported_at, rowid
     `).all(tenantId) as Array<{
       readonly id: string;
       readonly tenant_id: string;
@@ -823,7 +823,7 @@ export class SqliteShadowInventoryRepository implements ShadowInventoryRepositor
       SELECT id, tenant_id, event_type, occurred_at, actor, payload_json
       FROM shadow_audit_events
       WHERE tenant_id = ?
-      ORDER BY occurred_at, id
+      ORDER BY occurred_at, rowid
     `).all(tenantId) as Array<{
       readonly id: string;
       readonly tenant_id: string;

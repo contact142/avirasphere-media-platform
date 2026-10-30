@@ -136,6 +136,19 @@ describe("SqliteShadowInventoryRepository", () => {
     repository.close();
   });
 
+  it("keeps history and audit order stable when imports share a timestamp", () => {
+    const frozenAt = "2026-07-14T12:00:00.000Z";
+    const repository = new SqliteShadowInventoryRepository(":memory:", () => frozenAt);
+    const cursors = [syntheticSourceCursor, ...Array.from({ length: 24 }, (_, index) => `synthetic-r${index + 2}`)];
+    for (const cursor of cursors) repository.importSnapshot({ ...snapshot, cursor });
+
+    expect(repository.history(syntheticTenantId).map((entry) => entry.sourceCursor)).toEqual(cursors);
+    expect(
+      repository.auditEvents(syntheticTenantId).map((event) => event.payload.sourceCursor),
+    ).toEqual(cursors);
+    repository.close();
+  });
+
   it("atomically replaces the normalized projection for a new cursor", () => {
     const repository = new SqliteShadowInventoryRepository(":memory:");
     repository.importSnapshot(snapshot);
