@@ -5,7 +5,7 @@
 <h1 align="center">Avirasphere 360 Studio</h1>
 
 <p align="center">
-  Create, publish, share, and measure immersive experiences from one client-owned platform.
+  Build a panorama tour or vehicle spin, publish a viewer, and embed it on your website.
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
   ·
   <a href="docs/client-handoff.md"><strong>Client handoff</strong></a>
   ·
-  <a href="docs/brand-assets.md"><strong>Brand kit</strong></a>
+  <a href="docs/dealership-website.md"><strong>Dealership website guide</strong></a>
   ·
   <a href="#product-workflow"><strong>Product tour</strong></a>
   ·
@@ -26,7 +26,7 @@
   <a href="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml">
     <img src="https://github.com/contact142/avirasphere-media-platform/actions/workflows/quality.yml/badge.svg?branch=main" alt="Quality checks">
   </a>
-  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22 or newer">
+  <img src="https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white" alt="Tested with Node.js 24">
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript strict mode">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1020" alt="React 19">
   <img src="https://img.shields.io/badge/Three.js-immersive-111111?logo=threedotjs&logoColor=white" alt="Three.js immersive viewer">
@@ -74,7 +74,7 @@ Avirasphere 360 Studio is a self-hosted, white-label production stack for brande
 
 External dependencies are explicit: Google publishing requires credentials, OIDC requires client identity configuration, and optional lead delivery requires a destination. Commerce, community, generated-media, floor-plan, referral, and other hosted-service controls remain documented integration boundaries. See the [capability matrix](docs/studio-parity-matrix.md) and [surface audit](docs/studio-surface-audit.md) for the evidence-based status of every surface.
 
-## Ownership is part of the architecture
+## Architecture and deployment ownership
 
 ```mermaid
 flowchart LR
@@ -87,17 +87,17 @@ flowchart LR
     C -. optional .-> G["Lead delivery"]
 ```
 
-| You control | What transfers with the repository |
+| Area | What the deployment owner configures |
 | --- | --- |
 | Product source | TypeScript workspace, tests, build scripts, API contract, and deployment manifests |
 | Brand and routes | Product name, logo, domain, dashboard creative, command-center URL, and public origins |
-| Identity and access | OIDC configuration, account isolation, signed Studio sessions, and service secrets |
-| Product data | Preserved sources, derivatives, drafts, published revisions, analytics, leads, collections, and archive metadata |
+| Identity and access | OIDC application, account access, signing keys, and service secrets |
+| Product data | Persistent storage for source media, drafts, published revisions, analytics, and leads |
 | Operations | Docker Compose stack, health checks, security headers, storage wiring, backup guidance, and acceptance runbook |
 
 ## Quick start
 
-Requirements: Node.js 22+, npm, and FFmpeg/FFprobe for video-to-spin processing.
+Use Node.js 24 with npm, as used by the quality workflow. Video-to-spin processing also requires FFmpeg and FFprobe.
 
 ```bash
 npm ci
@@ -105,11 +105,11 @@ cp .env.example .env
 npm run check
 ```
 
-Start the media service in terminal one:
+In the first terminal, set `MEDIA_UPLOAD_KEY` to a local development secret of at least 32 characters, then start the media service:
 
 ```bash
 MEDIA_DATA_DIR=./var/media \
-MEDIA_UPLOAD_KEY=replace-with-a-32-character-local-key \
+MEDIA_UPLOAD_KEY="${MEDIA_UPLOAD_KEY:?Set a private local development upload key first}" \
 PUBLIC_ORIGIN=http://127.0.0.1:5173 \
 PORT=5175 \
 npx tsx apps/media-api/src/server.ts
@@ -122,6 +122,10 @@ npm run dev
 ```
 
 Open `http://127.0.0.1:5173/`. The development proxy sends media and authentication requests to port `5175`.
+
+## Embed a spin on a dealership listing
+
+Publish an approved spin in Studio, open **Share**, and copy the embed code. Store the viewer URL against the listing’s stable inventory ID. On staging, open the vehicle detail page signed out and verify the vehicle, touch rotation, fullscreen, and the still-photo gallery on listings without a spin. The [dealership website guide](docs/dealership-website.md) includes a Next.js example and the rollback step.
 
 ## Deploy a client-owned product
 
