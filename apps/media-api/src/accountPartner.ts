@@ -42,7 +42,7 @@ const REDACTION_PATTERNS: ReadonlyArray<{ readonly name: string; readonly re: Re
   { name: "cookie", re: /\b(?:avirasphere_studio_(?:session|oidc)|session_secret|set-cookie|cookie)\s*[:=]\s*[^\s;,]{8,}/gi, replacement: "[REDACTED_COOKIE]" },
   {
     name: "cred_assignment",
-    re: /\b(?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|private[_-]?key|authorization|x-api-key|credential|token)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s;,)\]}]+)/gi,
+    re: /(?:["']?)\b(?:(?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?key|private[_-]?key|secret[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|authorization|x-api-key|credential|credentials|token)|(?:[A-Za-z][A-Za-z0-9_-]*[_-](?:password|passwd|pwd|passphrase|secret|token|key|apikey|credential|credentials|authorization)(?:[_-][A-Za-z0-9_-]+)*)|(?:(?:password|passwd|pwd|passphrase|secret|token|apikey|credential|credentials|authorization)[_-][A-Za-z0-9_-]+)|(?:[A-Za-z][A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|apikey|api_?key|access_?key|private_?key|secret_?key|signing_?key|credential|credentials)))\b(?:["']?)\s*[:=]\s*(?!\[REDACTED(?:_[A-Z_]+)?\])(?:"[^"]*"|'[^']*'|[^\s;,)\]}]+)/gi,
     replacement: "[REDACTED_CREDENTIAL]",
   },
   { name: "email", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, replacement: "[REDACTED_EMAIL]" },
@@ -232,6 +232,46 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function handoffsEqual(a: HumanHandoffRecord, b: HumanHandoffRecord): boolean {
+  return (
+    a.handoffId === b.handoffId
+    && a.createdAt === b.createdAt
+    && a.accountIdHash === b.accountIdHash
+    && a.sessionId === b.sessionId
+    && a.messageIdDigest === b.messageIdDigest
+    && a.category === b.category
+    && a.reason === b.reason
+    && a.redactedSummary === b.redactedSummary
+    && a.status === b.status
+    && a.externalSendPerformed === b.externalSendPerformed
+  );
+}
+
+function auditReceiptsEqual(a: PartnerAuditReceipt, b: PartnerAuditReceipt): boolean {
+  return (
+    a.receiptId === b.receiptId
+    && a.timestamp === b.timestamp
+    && a.accountIdHash === b.accountIdHash
+    && a.sessionId === b.sessionId
+    && a.messageIdDigest === b.messageIdDigest
+    && a.responseMode === b.responseMode
+    && stringArraysEqual(a.evidenceIds, b.evidenceIds)
+    && a.modelRoute === b.modelRoute
+    && a.handoffState === b.handoffState
+    && a.handoffId === b.handoffId
+    && a.redactionResult.passed === b.redactionResult.passed
+    && a.redactionResult.redactedCount === b.redactionResult.redactedCount
+  );
+}
+
 function isValidGoal(value: unknown): value is PartnerGoal {
   return (
     isObjectRecord(value)
@@ -300,6 +340,9 @@ function isValidAuditReceipt(value: unknown, expectedAccountIdHash: string): val
   if (value.handoffState === "recorded_no_external_send" && !isNonEmptyString(value.handoffId)) {
     return false;
   }
+  if (value.handoffState === "none" && value.handoffId !== undefined) {
+    return false;
+  }
   if (value.handoffId !== undefined && !isNonEmptyString(value.handoffId)) {
     return false;
   }
@@ -344,6 +387,8 @@ function isValidTurn(
   if (
     value.auditReceipt.sessionId !== expectedSessionId
     || value.auditReceipt.messageIdDigest !== value.messageIdDigest
+    || value.auditReceipt.responseMode !== value.mode
+    || !stringArraysEqual(value.auditReceipt.evidenceIds, value.evidenceIds)
   ) {
     return false;
   }
@@ -358,9 +403,16 @@ function isValidTurn(
       !isValidHandoff(value.handoff, expectedAccountIdHash)
       || value.handoff.sessionId !== expectedSessionId
       || value.handoff.messageIdDigest !== value.messageIdDigest
+      || value.auditReceipt.handoffState !== "recorded_no_external_send"
+      || value.auditReceipt.handoffId !== value.handoff.handoffId
     ) {
       return false;
     }
+  } else if (
+    value.auditReceipt.handoffState !== "none"
+    || value.auditReceipt.handoffId !== undefined
+  ) {
+    return false;
   }
   return true;
 }
@@ -415,6 +467,18 @@ function isValidCommitRecord(
     ) {
       return false;
     }
+  }
+  // R4-2 (B2): Top-level commit.handoff and commit.auditReceipt MUST match nested turn copies exactly
+  // so recovery can never persist or return a session/audit claiming a handoff absent from handoffs.json.
+  if (value.handoff === undefined) {
+    if (value.turn.handoff !== undefined) return false;
+  } else {
+    if (value.turn.handoff === undefined || !handoffsEqual(value.handoff, value.turn.handoff)) {
+      return false;
+    }
+  }
+  if (!auditReceiptsEqual(value.auditReceipt, value.turn.auditReceipt)) {
+    return false;
   }
   return true;
 }
@@ -732,6 +796,13 @@ async function finalizeCommit(root: string, commit: PartnerCommitRecord): Promis
   const sessionsDir = join(root, "sessions");
   const commitsDir = join(root, "commits");
   const accountIdHash = commit.auditReceipt.accountIdHash;
+  if (!isValidCommitRecord(commit, accountIdHash, commit.messageIdDigest)) {
+    throw new PartnerHttpError(
+      500,
+      "corrupt_persisted_state",
+      "Persisted commit record is internally inconsistent and was preserved without overwrite.",
+    );
+  }
   await ensurePrivateDir(sessionsDir);
   await ensurePrivateDir(commitsDir);
 
@@ -743,7 +814,16 @@ async function finalizeCommit(root: string, commit: PartnerCommitRecord): Promis
       [],
       (v) => isValidHandoffList(v, accountIdHash),
     );
-    if (!prior.some((h) => h.handoffId === commit.handoff!.handoffId)) {
+    const existingHandoff = prior.find((h) => h.handoffId === commit.handoff!.handoffId);
+    if (existingHandoff) {
+      if (!handoffsEqual(existingHandoff, commit.handoff)) {
+        throw new PartnerHttpError(
+          500,
+          "corrupt_persisted_state",
+          "Persisted handoff record conflicts with pending commit and was preserved without overwrite.",
+        );
+      }
+    } else {
       await writeAtomicPrivateJson(handoffsPath, [...prior, commit.handoff]);
     }
   }
@@ -1156,6 +1236,21 @@ async function handleChat(
           "idempotency_session_mismatch",
           "This messageId was already recorded under a different session.",
         );
+      }
+      if (existingCommit.state === "committed" && existingCommit.handoff) {
+        const handoffs = await readStrictJsonFile<HumanHandoffRecord[]>(
+          join(root, "handoffs.json"),
+          [],
+          (v) => isValidHandoffList(v, accountIdHash),
+        );
+        const storedHandoff = handoffs.find((h) => h.handoffId === existingCommit.handoff!.handoffId);
+        if (!storedHandoff || !handoffsEqual(storedHandoff, existingCommit.handoff)) {
+          throw new PartnerHttpError(
+            500,
+            "corrupt_persisted_state",
+            "Persisted committed handoff is missing or mismatched in handoffs.json; failing closed without overwrite.",
+          );
+        }
       }
       const settled = existingCommit.state === "committed"
         ? existingCommit
