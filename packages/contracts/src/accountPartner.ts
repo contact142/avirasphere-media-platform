@@ -177,6 +177,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\b(?:avirasphere_studio_(?:session|oidc)|session_secret|set-cookie|cookie)\s*[:=]\s*[^\s;,]{8,}/gi,
   /(?:["']?)\b(?:(?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?key|private[_-]?key|secret[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|authorization|x-api-key|credential|credentials|token)|(?:[A-Za-z][A-Za-z0-9_-]*[_-](?:password|passwd|pwd|passphrase|secret|token|key|apikey|credential|credentials|authorization)(?:[_-][A-Za-z0-9_-]+)*)|(?:(?:password|passwd|pwd|passphrase|secret|token|apikey|credential|credentials|authorization)[_-][A-Za-z0-9_-]+)|(?:[A-Za-z][A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|apikey|api_?key|access_?key|private_?key|secret_?key|signing_?key|credential|credentials)))\b(?:["']?)\s*[:=]\s*(?!\[REDACTED(?:_[A-Z_]+)?\])(?:"[^"]*"|'[^']*'|[^\s;,)\]}]+)/gi,
+  /(?:["']?)\b[A-Za-z][A-Za-z0-9_-]*(?:[_-](?:url|uri|dsn|conn(?:ection)?(?:[_-]?str(?:ing)?)?)|(?:url|uri|dsn))\b(?:["']?)\s*[:=]\s*(?:"[a-z][a-z0-9+.-]*:\/\/[^/\s?#"'`]+@[^"]*"|'[a-z][a-z0-9+.-]*:\/\/[^/\s?#"'`]+@[^']*'|[a-z][a-z0-9+.-]*:\/\/[^/\s?#"'`]+@[^\s;,)\]}]+)/gi,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^/\s?#"'`]+@[^\s;,)\]}"']+/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
   /\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
 ];
