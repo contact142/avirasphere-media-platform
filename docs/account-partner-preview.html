@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Avirasphere Account Partner — Canary Preview (Synthetic Fixture Only)</title>
+  <style>
+    :root {
+      --p-bg: #f6f7fb;
+      --p-surface: #ffffff;
+      --p-surface-alt: #f0f2f8;
+      --p-ink: #141824;
+      --p-muted: #52596e;
+      --p-line: #dce0ec;
+      --p-accent: #4c3fd8;
+      --p-accent-ink: #ffffff;
+      --p-accent-soft: #eceaff;
+      --p-warn-bg: #fff5e6;
+      --p-warn-ink: #7a4200;
+      --p-warn-line: #f0c98d;
+      --p-handoff-bg: #eef7ff;
+      --p-handoff-ink: #0f3f73;
+      --p-handoff-line: #b7d8f7;
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    [data-partner-theme="dark"] {
+      --p-bg: #111521;
+      --p-surface: #181e2e;
+      --p-surface-alt: #20283d;
+      --p-ink: #eef2fa;
+      --p-muted: #a9b4cc;
+      --p-line: #2d3752;
+      --p-accent: #9b91ff;
+      --p-accent-ink: #0f1220;
+      --p-accent-soft: #26254a;
+      --p-warn-bg: #2e2414;
+      --p-warn-ink: #ffd28a;
+      --p-warn-line: #6b4e1e;
+      --p-handoff-bg: #16263b;
+      --p-handoff-ink: #b9dcff;
+      --p-handoff-line: #2c4e78;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-width: 320px; background: var(--p-bg); color: var(--p-ink); }
+    button, input, textarea { font: inherit; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
+      outline: 3px solid #7f73ff; outline-offset: 2px;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+    .partner-shell { min-height: 100vh; max-width: 1320px; margin: 0 auto; padding: clamp(0.75rem, 2vw, 1.5rem); overflow-x: hidden; background: var(--p-bg); color: var(--p-ink); }
+    .partner-topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
+      margin-bottom: 0.85rem; padding: 0.9rem 1rem; border: 1px solid var(--p-line); border-radius: 12px; background: var(--p-surface);
+    }
+    .partner-topbar__title { min-width: 0; }
+    .partner-topbar__title h1 { margin: 0.25rem 0 0.2rem; font-size: clamp(1.15rem, 2vw, 1.5rem); line-height: 1.2; }
+    .partner-topbar__sub { margin: 0; color: var(--p-muted); font-size: 0.85rem; }
+    .partner-topbar__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .partner-badge {
+      display: inline-block; padding: 0.22rem 0.55rem; border-radius: 999px;
+      background: var(--p-accent-soft); color: var(--p-accent); font-size: 0.72rem; font-weight: 700;
+      letter-spacing: 0.04em; text-transform: uppercase;
+    }
+    .partner-disclosure {
+      margin-bottom: 0.85rem; padding: 0.8rem 1rem; border: 1px solid var(--p-line); border-left: 4px solid var(--p-accent);
+      border-radius: 10px; background: var(--p-surface); font-size: 0.9rem; line-height: 1.5;
+    }
+    .partner-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 1rem; align-items: start; }
+    .partner-chat-pane {
+      min-width: 0; display: flex; flex-direction: column; gap: 0.85rem; padding: 1rem;
+      border: 1px solid var(--p-line); border-radius: 12px; background: var(--p-surface);
+    }
+    .partner-modes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .partner-mode-chip, .partner-btn {
+      min-height: 44px; min-width: 44px; padding: 0.55rem 0.9rem; border-radius: 9px;
+      border: 1px solid var(--p-line); background: var(--p-surface-alt); color: var(--p-ink);
+      font-size: 0.85rem; font-weight: 600; line-height: 1.25; cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .partner-mode-chip.is-active, .partner-btn--primary {
+      border-color: var(--p-accent); background: var(--p-accent); color: var(--p-accent-ink);
+    }
+    .partner-btn--ghost { background: var(--p-surface); }
+    .partner-transcript { display: flex; flex-direction: column; gap: 0.85rem; min-height: 240px; }
+    .partner-msg {
+      padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid var(--p-line); line-height: 1.5; overflow-wrap: anywhere;
+    }
+    .partner-msg--user { align-self: flex-end; max-width: min(92%, 62ch); background: var(--p-accent-soft); }
+    .partner-msg--assistant { max-width: min(100%, 72ch); background: var(--p-surface-alt); }
+    .partner-msg__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; }
+    .partner-msg__role { font-size: 0.78rem; font-weight: 700; color: var(--p-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .partner-msg__body { margin: 0; white-space: pre-wrap; }
+    .partner-pill {
+      display: inline-block; padding: 0.14rem 0.48rem; border-radius: 999px; border: 1px solid var(--p-line);
+      background: var(--p-surface); color: var(--p-muted); font-size: 0.72rem; font-weight: 600;
+    }
+    .partner-pill--warn { border-color: var(--p-warn-line); background: var(--p-warn-bg); color: var(--p-warn-ink); }
+    .partner-pill--advisory { border-color: var(--p-accent); background: var(--p-accent-soft); color: var(--p-accent); }
+    .partner-handoff {
+      margin-top: 0.7rem; padding: 0.7rem 0.85rem; border: 1px solid var(--p-handoff-line);
+      border-radius: 8px; background: var(--p-handoff-bg); color: var(--p-handoff-ink); font-size: 0.84rem;
+    }
+    .partner-handoff p { margin: 0.25rem 0 0; }
+    .partner-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.55rem; align-items: end; }
+    .partner-composer textarea, .partner-goal-form input {
+      width: 100%; min-width: 0; min-height: 44px; padding: 0.6rem 0.75rem; border: 1px solid var(--p-line);
+      border-radius: 9px; background: var(--p-surface); color: var(--p-ink); font-size: 0.92rem;
+    }
+    .partner-rail { min-width: 0; display: flex; flex-direction: column; gap: 0.85rem; }
+    .partner-rail-toggle { display: none; }
+    .partner-panel { padding: 0.95rem 1rem; border: 1px solid var(--p-line); border-radius: 12px; background: var(--p-surface); }
+    .partner-panel h2 { margin: 0 0 0.55rem; font-size: 0.96rem; }
+    .partner-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+    .partner-list li { padding-top: 0.55rem; border-top: 1px solid var(--p-line); font-size: 0.86rem; line-height: 1.45; overflow-wrap: anywhere; }
+    .partner-list li:first-child { padding-top: 0; border-top: 0; }
+    .partner-list li p { margin: 0.2rem 0 0; color: var(--p-muted); }
+    .partner-list__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; }
+    .partner-goal-form { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+    .partner-muted { color: var(--p-muted); font-size: 0.82rem; }
+    @media (max-width: 900px) {
+      .partner-grid { grid-template-columns: minmax(0, 1fr); }
+      .partner-rail-toggle { display: inline-flex; align-items: center; justify-content: center; }
+      .partner-rail { display: none; }
+      .partner-rail.is-open { display: flex; }
+    }
+    @media (max-width: 480px) {
+      .partner-shell { padding: 0.65rem; }
+      .partner-topbar, .partner-chat-pane { padding: 0.75rem; }
+      .partner-composer { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="root" class="partner-shell" data-partner-theme="light">
+    <header class="partner-topbar">
+      <div class="partner-topbar__title">
+        <span class="partner-badge">Canary Preview · Synthetic Fixture Only · No External Send</span>
+        <h1>Avirasphere Account Partner</h1>
+        <p class="partner-topbar__sub">Synthetic Avirasphere Canary Account · Local Service Showcase · Business Center Frame Compatible</p>
+      </div>
+      <div class="partner-topbar__actions">
+        <button id="railToggle" type="button" class="partner-btn partner-btn--ghost partner-rail-toggle" aria-expanded="false" aria-controls="contextRail">Account Context</button>
+        <button id="themeToggle" type="button" class="partner-btn partner-btn--ghost" aria-pressed="false">Dark theme</button>
+      </div>
+    </header>
+
+    <section class="partner-disclosure" role="note" aria-label="AI Partner Disclosure">
+      <strong>AI Disclosure:</strong> I’m your Avirasphere AI Account Partner. I work with Derek and the Avirasphere team to help you get more value from the services and tools attached to this account. I’m AI, not Derek. I’ll involve Derek or the appropriate specialist when a decision needs a human.
+    </section>
+
+    <div class="partner-grid">
+      <main class="partner-chat-pane" aria-label="Account Partner Conversation">
+        <div class="partner-modes" role="tablist" aria-label="Response modes">
+          <button type="button" role="tab" aria-selected="true" class="partner-mode-chip is-active" data-mode="goals_and_progress">Goals &amp; progress</button>
+          <button type="button" role="tab" aria-selected="false" class="partner-mode-chip" data-mode="tool_adoption">How to use tools</button>
+          <button type="button" role="tab" aria-selected="false" class="partner-mode-chip" data-mode="service_value_status">Service status</button>
+          <button type="button" role="tab" aria-selected="false" class="partner-mode-chip" data-mode="competitor_comparison">Competitors</button>
+          <button type="button" role="tab" aria-selected="false" class="partner-mode-chip" data-mode="suggestion_expansion">Suggestions</button>
+        </div>
+
+        <div id="transcript" class="partner-transcript" role="log" aria-live="polite" aria-label="Conversation history">
+          <div class="partner-msg partner-msg--user">
+            <span class="partner-msg__role">You</span>
+            <p class="partner-msg__body">Compare our 360 showcase against Metro 360 Showcase and check if you can email them a quote.</p>
+          </div>
+          <div class="partner-msg partner-msg--assistant">
+            <div class="partner-msg__meta">
+              <span class="partner-msg__role">Avirasphere Account Partner</span>
+              <span class="partner-pill">Competitors</span>
+              <span class="partner-pill">synthetic_fixture</span>
+            </div>
+            <p class="partner-msg__body">I’m your Avirasphere AI Account Partner. I work with Derek and the Avirasphere team to help you get more value from the services and tools attached to this account. I’m AI, not Derek. I’ll involve Derek or the appropriate specialist when a decision needs a human.
+
+Based on cited public benchmark fixtures: Metro 360 Showcase (Synthetic Fixture) publishes 6 showroom panoramas on its landing page [source: Public Listing Benchmark (Synthetic), https://example.invalid/fixtures/metro-360]. For any uncited competitor, I return DATA_UNAVAILABLE.</p>
+            <div class="partner-handoff" role="status">
+              <strong>Human handoff recorded · No external send</strong>
+              <p>ID: <code>ho-syn-preview1</code> · Category: <code>outbound_communication_blocked</code></p>
+              <p>Outbound messaging and quotes are blocked in this canary. Recorded for Derek with zero external send.</p>
+            </div>
+          </div>
+        </div>
+
+        <form id="composerForm" class="partner-composer">
+          <label for="composerInput" class="sr-only">Ask your Avirasphere Account Partner</label>
+          <textarea id="composerInput" rows="2" placeholder="Ask about goals, activated tools, cited competitors, or advisory expansion…"></textarea>
+          <button type="submit" class="partner-btn partner-btn--primary">Send</button>
+        </form>
+      </main>
+
+      <aside id="contextRail" class="partner-rail" aria-label="Account Context">
+        <section class="partner-panel">
+          <h2>Goals</h2>
+          <ul id="goalsList" class="partner-list">
+            <li>
+              <strong>Publish 2 interactive 360 tours</strong>
+              <p>Entered explicitly in canary · status: active</p>
+            </li>
+          </ul>
+          <form id="goalForm" class="partner-goal-form">
+            <label for="goalInput" class="sr-only">Add an account goal</label>
+            <input id="goalInput" type="text" placeholder="Add an account goal…" maxlength="160" />
+            <button type="submit" class="partner-btn partner-btn--ghost">Save goal</button>
+          </form>
+        </section>
+
+        <section class="partner-panel">
+          <h2>Verified Owned Tools</h2>
+          <ul class="partner-list">
+            <li>
+              <div class="partner-list__row">
+                <strong>Avirasphere 360 Studio</strong>
+                <span class="partner-pill">activated</span>
+              </div>
+              <p>Create, organize, and host interactive 360 panoramas and tours.</p>
+            </li>
+            <li>
+              <div class="partner-list__row">
+                <strong>Business Center Reporting</strong>
+                <span class="partner-pill">purchased</span>
+              </div>
+              <p>Review executive snapshots and tour embed performance.</p>
+            </li>
+          </ul>
+        </section>
+
+        <section class="partner-panel">
+          <h2>Expansion Qualification</h2>
+          <p class="partner-muted">Advisory only · Evidence-linked · No pricing or auto-activation</p>
+          <ul class="partner-list">
+            <li>
+              <div class="partner-list__row">
+                <strong>Multi-location 360 roll-up</strong>
+                <span class="partner-pill partner-pill--advisory">advisory_only</span>
+              </div>
+              <p>Evidence: ev-tool-studio-360 · Qualified for Derek review only.</p>
+            </li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+  </div>
+  <script>
+    const root = document.getElementById("root");
+    const themeToggle = document.getElementById("themeToggle");
+    const railToggle = document.getElementById("railToggle");
+    const contextRail = document.getElementById("contextRail");
+    const transcript = document.getElementById("transcript");
+    const composerForm = document.getElementById("composerForm");
+    const composerInput = document.getElementById("composerInput");
+    const goalForm = document.getElementById("goalForm");
+    const goalInput = document.getElementById("goalInput");
+    const goalsList = document.getElementById("goalsList");
+    let activeMode = "goals_and_progress";
+
+    themeToggle.addEventListener("click", () => {
+      const next = root.getAttribute("data-partner-theme") === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-partner-theme", next);
+      root.setAttribute("data-partner-theme", next);
+      themeToggle.setAttribute("aria-pressed", String(next === "dark"));
+      themeToggle.textContent = next === "light" ? "Dark theme" : "Light theme";
+    });
+    railToggle.addEventListener("click", () => {
+      const open = contextRail.classList.toggle("is-open");
+      railToggle.setAttribute("aria-expanded", String(open));
+      railToggle.textContent = open ? "Hide Context" : "Account Context";
+    });
+    document.querySelectorAll(".partner-mode-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".partner-mode-chip").forEach((el) => {
+          el.classList.remove("is-active");
+          el.setAttribute("aria-selected", "false");
+        });
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-selected", "true");
+        activeMode = btn.getAttribute("data-mode") || "goals_and_progress";
+      });
+    });
+    goalForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = goalInput.value.trim();
+      if (!val) return;
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = val;
+      const p = document.createElement("p");
+      p.textContent = "Entered explicitly in preview · synthetic only";
+      li.append(strong, p);
+      goalsList.appendChild(li);
+      goalInput.value = "";
+    });
+    composerForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = composerInput.value.trim();
+      if (!val) return;
+      const u = document.createElement("div");
+      u.className = "partner-msg partner-msg--user";
+      const ur = document.createElement("span");
+      ur.className = "partner-msg__role";
+      ur.textContent = "You";
+      const up = document.createElement("p");
+      up.className = "partner-msg__body";
+      up.textContent = val;
+      u.append(ur, up);
+
+      const a = document.createElement("div");
+      a.className = "partner-msg partner-msg--assistant";
+      const meta = document.createElement("div");
+      meta.className = "partner-msg__meta";
+      const ar = document.createElement("span");
+      ar.className = "partner-msg__role";
+      ar.textContent = "Avirasphere Account Partner";
+      const pill = document.createElement("span");
+      pill.className = "partner-pill";
+      pill.textContent = activeMode;
+      meta.append(ar, pill);
+      const ap = document.createElement("p");
+      ap.className = "partner-msg__body";
+      ap.textContent = "Synthetic preview response: this static preview performs zero network calls and demonstrates layout, disclosure, and advisory-only boundaries.";
+      a.append(meta, ap);
+      transcript.append(u, a);
+      composerInput.value = "";
+    });
+  </script>
+</body>
+</html>

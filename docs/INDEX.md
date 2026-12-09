@@ -1,6 +1,6 @@
 # Application index and sitemap
 
-Last updated: 2026-08-01.
+Last updated: 2026-12-09.
 
 This is the canonical index for the implementation workspace and its retained research, test, deployment, and handoff material.
 
@@ -14,6 +14,7 @@ This is the canonical index for the implementation workspace and its retained re
 | `/tour/{tourId}` | Public tour viewer | navigate scenes/hotspots, enter fullscreen, share, and submit an enabled lead form | One session view event and optional durable lead; reads active immutable revision |
 | `/tour/{tourId}?embed=1` | Website viewer | embedded scene/hotspot interaction and optional lead form | One session view event and optional durable lead; reads active immutable revision |
 | `/pano/{panoramaId}` | Legacy public panorama | preserve previously issued one-scene links | None |
+| `/partner` | Avirasphere Account Partner (Canary) | account-isolated AI partner chat, goal entry, owned-tool adoption, cited competitor view, advisory expansion, no-send human handoff | Account-scoped goals, session history, recorded no-send handoffs, metadata-only audit receipts |
 
 The Vite/Nginx history fallback serves all UI paths. Media upload, draft editing, cloning, archiving, hosted publication, Google OAuth, and Google Street View publication are explicit authenticated actions against the separate media API.
 
@@ -52,6 +53,11 @@ The production stack is defined in `deploy/` and served at `https://studio.avira
 | `GET /media/tours/:tourId/:sceneId/frames/frame-NNN.jpg` | deliver one immutable vehicle-spin frame | None |
 | `GET /media/tours/:tourId/:sceneId/source.{jpg,png,mp4,mov}` | retrieve a preserved original with byte-range support | Authenticated read |
 | `GET/POST /api/v1/media/panoramas` | backward-compatible legacy one-scene records | Legacy create/read |
+| `GET /api/v1/partner/context` | read typed synthetic account context, goals, owned tools, cited competitors, advisory expansion candidates, and recorded handoffs | Authenticated account-scoped read |
+| `POST /api/v1/partner/goals` | add an explicit operator goal for the authenticated account | Authenticated account-scoped goal create |
+| `GET /api/v1/partner/sessions` | list session summaries for the authenticated account | Authenticated account-scoped read |
+| `GET /api/v1/partner/sessions/:sessionId` | read one account-isolated conversation session | Authenticated account-scoped read |
+| `POST /api/v1/partner/chat` | process an idempotent partner chat turn with mandatory AI disclosure, commercial/outbound no-send handoff gates, and metadata-only audit receipt | Authenticated account-scoped session/handoff/audit write (zero external sends) |
 
 Published revision files and source media are never mutated. In CRM mode, verified account identity scopes draft reads, writes, clones, archives, and Google credentials. The optional Studio bearer key and Google credentials are held only in the VPS deployment environment; neither is bundled into the client or returned by the API. Google refresh credentials are encrypted at rest. The machine-readable contract is [`apps/media-api/openapi.json`](../apps/media-api/openapi.json).
 
@@ -126,6 +132,8 @@ Even when those conditions pass, the current publish control remains disabled be
 - `apps/studio/src/App.test.tsx` — dashboard shell, formats, CRM session, creation, collections, analytics, Recycle Bin restore, editor controls, Lead Gen, publishing, sharing, and public viewer behavior.
 - `apps/studio/src/components/panoControls.test.ts` — FOV bounds, FOV-aware drag sensitivity, wheel normalization, pinch zoom, damping, and smoothing.
 - `apps/media-api/src/app.test.ts` — OIDC login and tenant isolation, account collections, access-key authentication, media validation, real spin delivery, analytics, leads/webhook delivery, immutable revisions, Google publication, cloning, archive/restore, and legacy compatibility.
+- `apps/media-api/src/accountPartner.test.ts` — Account Partner tenant isolation, anti-injection disclosure, commercial/outbound no-send handoff gates, cited competitor vs `DATA_UNAVAILABLE`, verified owned tools, `advisory_only` expansion, redaction, idempotent `messageId`, and Business Center framing/context-free checks.
+- `apps/studio/src/components/AccountPartner.test.tsx` — embedded `/partner` OIDC fail-closed boundary, mandatory AI disclosure banner, light/dark toggle, goal creation, mode selection, and human handoff rendering.
 - `packages/local-read-auth/src/index.test.ts` — private file mode, idempotent generation, malformed/different token rejection.
 - `packages/shadow-service/src/index.test.ts` — tenant isolation, bounded search, duplicate identity, freshness/conflict reconciliation, workflow/ingestion pagination, and manifest/inventory consistency.
 - `packages/shadow-persistence/src/index.test.ts` — schema-v2-to-v7 migration/backfill, storage-enforced ledger/media immutability, canonical normalized inventory/evidence projection, categorical ingestion runs, media import conflict protection, immutable identity, observed workflow/sync/missing-item events, idempotency, cursor/replay protection, and close/reopen durability.
@@ -141,6 +149,9 @@ Even when those conditions pass, the current publish control remains disabled be
 - [Client import and handoff](client-handoff.md)
 - [Brand and creative assets](brand-assets.md)
 - [Business Center SSO and project setup](business-center-sso.md)
+- [Avirasphere Account Partner canary contract, threat model, and schemas](ACCOUNT_PARTNER_CONTRACT.md)
+- [Avirasphere Account Partner synthetic static preview](account-partner-preview.html)
+- [Avirasphere Account Partner exact-hash review packet](../REVIEW_PACKET.md)
 - [360 Studio behavior map](studio-behavior-map.md)
 - [Avirasphere Studio capability matrix](studio-parity-matrix.md)
 - [360 Studio surface audit](studio-surface-audit.md)

@@ -15,6 +15,7 @@ import {
   type StudioOidcOptions,
   type StudioPrincipal,
 } from "./studioAuth.js";
+import { handleAccountPartnerRoute } from "./accountPartner.js";
 
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
@@ -1917,6 +1918,7 @@ export function createMediaServer(options: MediaServerOptions): Server {
     void (async () => {
       const url = new URL(request.url ?? "/", options.publicOrigin);
       if (await handleStudioAuthRoute(request, response, options, url)) return;
+      if (await handleAccountPartnerRoute(request, response, options, url)) return;
       if (request.method === "GET" && url.pathname === "/healthz") {
         sendJson(response, 200, { status: "ok", writes: "authenticated-tour-drafts-and-immutable-published-revisions" });
         return;

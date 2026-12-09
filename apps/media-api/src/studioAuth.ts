@@ -424,7 +424,7 @@ export function readStudioSession(request: IncomingMessage, oidc: StudioOidcOpti
   return session.principal;
 }
 
-function requireSameOrigin(request: IncomingMessage, options: StudioAuthRuntimeOptions): void {
+export function requireSameOrigin(request: IncomingMessage, options: StudioAuthRuntimeOptions): void {
   const origin = header(request, "origin");
   if (origin !== new URL(options.publicOrigin).origin) {
     throw new StudioAuthError(403, "invalid_origin", "The Studio request origin is invalid.");

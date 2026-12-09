@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AccountPartner } from "./components/AccountPartner";
 import { SharedPanorama } from "./components/SharedPanorama";
 import { TourDashboard } from "./components/TourDashboard";
 import { TourEditor } from "./components/TourEditor";
@@ -69,8 +70,11 @@ export function App(_props: AppProps = {}) {
   }
 
   const editorMatch = path.match(/^\/studio\/([a-f0-9-]{36})$/);
+  const partnerMatch = path === "/partner" || path.startsWith("/partner/");
   let content;
-  if (editorMatch) {
+  if (partnerMatch) {
+    content = <AccountPartner session={session} onBack={() => navigate("/")} />;
+  } else if (editorMatch) {
     content = <TourEditor session={session} tourId={editorMatch[1]} onBack={() => navigate("/")} onPreview={(id) => navigate(`/tour/${id}?preview=1`)} />;
   } else if (viewerMatch) {
     const preview = new URLSearchParams(window.location.search).get("preview") === "1";

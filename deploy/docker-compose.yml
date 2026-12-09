@@ -69,7 +69,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.avirasphere-media-api.entrypoints=websecure
-      - traefik.http.routers.avirasphere-media-api.rule=(Host(`${STUDIO_HOST:-studio.avirasphere.com}`) || Host(`${STUDIO_ALT_HOST:-dealer-studio.2-24-84-30.sslip.io}`)) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/api/v1/auth`) || PathPrefix(`/media/`))
+      - traefik.http.routers.avirasphere-media-api.rule=(Host(`${STUDIO_HOST:-studio.avirasphere.com}`) || Host(`${STUDIO_ALT_HOST:-dealer-studio.2-24-84-30.sslip.io}`)) && (PathPrefix(`/api/v1/media`) || PathPrefix(`/api/v1/auth`) || PathPrefix(`/api/v1/partner`) || PathPrefix(`/media/`))
       - traefik.http.routers.avirasphere-media-api.priority=100
       - traefik.http.routers.avirasphere-media-api.tls.certresolver=letsencrypt
       - traefik.http.services.avirasphere-media-api.loadbalancer.server.port=8080
