@@ -57,7 +57,13 @@ function makeMessageId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `msg-${crypto.randomUUID()}`;
   }
-  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return `msg_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function modeLabel(mode: PartnerResponseMode): string {
@@ -145,7 +151,7 @@ export function AccountPartner({ session, onBack }: AccountPartnerProps) {
       });
       setSessionId(response.sessionId);
       setTurns((prev) => {
-        if (prev.some((item) => item.turnId === response.turnId || item.messageId === response.messageId)) {
+        if (prev.some((item) => item.turnId === response.turnId || item.messageIdDigest === response.messageIdDigest)) {
           return prev;
         }
         return [...prev, response];

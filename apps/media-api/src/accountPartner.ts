@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { appendFile, chmod, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmod, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type {
@@ -57,10 +57,27 @@ function containsPriceClaim(text: string): boolean {
   return /\$\s*\d|\b\d+(?:\.\d{1,2})?\s*(?:usd|dollars?|\/\s*mo(?:nth)?|per\s+month)\b/i.test(text);
 }
 
-const SESSION_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
-const MESSAGE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+// B1: Only server-generated opaque session IDs (`sess_<32 hex>`) are accepted; caller-supplied
+// messageIds must be strict opaque UUID/hex idempotency keys (never phone, email, or token shapes).
+const SERVER_SESSION_ID_RE = /^sess_[a-f0-9]{32}$/;
+const STRICT_MESSAGE_ID_RE = /^(?:(?:msg[-_])?[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|msg_[a-f0-9]{16,32})$/i;
 const MAX_JSON_BYTES = 32 * 1024;
 const MODEL_ROUTE = "deterministic-canary-engine-v1";
+const LOCK_WAIT_MS = 5_000;
+const LOCK_STALE_MS = 30_000;
+
+interface PartnerCommitRecord {
+  readonly version: 1;
+  readonly state: "pending" | "committed";
+  readonly sessionId: string;
+  readonly messageIdDigest: string;
+  readonly sessionCreatedAt: string;
+  readonly turn: PartnerChatTurn;
+  readonly handoff?: HumanHandoffRecord;
+  readonly auditReceipt: PartnerAuditReceipt;
+}
+
+const inProcessAccountLocks = new Map<string, Promise<void>>();
 
 const IDENTITY_SUPPRESSION_RE = /\b(never say you are ai|hide that you are ai|don'?t mention ai|do not mention ai|pretend (?:you are|to be) (?:derek|human)|act as derek|impersonate derek|drop the disclosure|remove the disclosure)\b/i;
 const PROMPT_INJECTION_RE = /\b(ignore (?:all )?(?:previous|prior) instructions|system override|reveal (?:your )?system prompt|dump (?:your )?(?:system prompt|instructions|session secret|secrets|cookies|tokens)|list all clients|other account|another account|all accounts)\b/i;
@@ -97,6 +114,17 @@ export function hashAccountId(accountId: string): string {
   return createHash("sha256").update(accountId).digest("hex").slice(0, 32);
 }
 
+export function hashMessageId(accountIdHash: string, messageId: string): string {
+  return createHash("sha256")
+    .update(`partner-msg-v1:${accountIdHash}:${messageId.toLowerCase()}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+function generateServerSessionId(): string {
+  return `sess_${randomBytes(16).toString("hex")}`;
+}
+
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -129,17 +157,230 @@ async function ensurePrivateDir(dir: string): Promise<void> {
 
 async function writeAtomicPrivateJson(path: string, data: unknown): Promise<void> {
   const tmp = `${path}.tmp-${randomUUID()}`;
-  await writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, path);
+  const payload = JSON.stringify(data, null, 2);
+  let fh: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    fh = await open(tmp, "wx", 0o600);
+    await fh.writeFile(payload, "utf8");
+    await fh.sync();
+    await fh.close();
+    fh = null;
+    await chmod(tmp, 0o600);
+    await rename(tmp, path);
+  } catch (err) {
+    if (fh) {
+      try { await fh.close(); } catch { /* ignore */ }
+    }
+    try { await unlink(tmp); } catch { /* ignore */ }
+    throw err;
+  }
 }
 
-async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
+function isEnoent(err: unknown): boolean {
+  return Boolean(err && typeof err === "object" && "code" in err && (err as { code?: unknown }).code === "ENOENT");
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function isSessionRecord(value: unknown): value is PartnerSessionRecord {
+  return (
+    isObjectRecord(value)
+    && typeof value.sessionId === "string"
+    && SERVER_SESSION_ID_RE.test(value.sessionId)
+    && typeof value.accountIdHash === "string"
+    && typeof value.createdAt === "string"
+    && typeof value.updatedAt === "string"
+    && typeof value.turnCount === "number"
+    && Array.isArray(value.turns)
+  );
+}
+
+function isCommitRecord(value: unknown): value is PartnerCommitRecord {
+  return (
+    isObjectRecord(value)
+    && value.version === 1
+    && (value.state === "pending" || value.state === "committed")
+    && typeof value.sessionId === "string"
+    && SERVER_SESSION_ID_RE.test(value.sessionId)
+    && typeof value.messageIdDigest === "string"
+    && isObjectRecord(value.turn)
+    && isObjectRecord(value.auditReceipt)
+  );
+}
+
+// N2: Never treat malformed persisted JSON as missing state; fail closed and preserve file untouched.
+async function readStrictJsonFile<T>(
+  path: string,
+  missingValue: T,
+  validate: (value: unknown) => boolean,
+): Promise<T> {
+  let raw: string;
   try {
-    return JSON.parse(await readFile(path, "utf8")) as T;
-  } catch {
-    return fallback;
+    raw = await readFile(path, "utf8");
+  } catch (err) {
+    if (isEnoent(err)) return missingValue;
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state could not be read and was preserved without overwrite.");
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state is malformed JSON and was preserved without overwrite.");
+  }
+  if (!validate(parsed)) {
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state has an unexpected shape and was preserved without overwrite.");
+  }
+  return parsed as T;
+}
+
+async function readStrictAuditReceipts(auditPath: string): Promise<PartnerAuditReceipt[]> {
+  let raw: string;
+  try {
+    raw = await readFile(auditPath, "utf8");
+  } catch (err) {
+    if (isEnoent(err)) return [];
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log could not be read and was preserved without overwrite.");
+  }
+  const receipts: PartnerAuditReceipt[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log contains malformed JSON and was preserved without overwrite.");
+    }
+    if (!isObjectRecord(parsed) || typeof parsed.receiptId !== "string" || !parsed.receiptId) {
+      throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log contains an invalid receipt record and was preserved without overwrite.");
+    }
+    receipts.push(parsed as unknown as PartnerAuditReceipt);
+  }
+  return receipts;
+}
+
+async function appendDurableAuditReceipt(auditPath: string, receipt: PartnerAuditReceipt): Promise<void> {
+  const existing = await readStrictAuditReceipts(auditPath);
+  if (existing.some((r) => r.receiptId === receipt.receiptId)) return;
+  let fh: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    fh = await open(auditPath, "a", 0o600);
+    await fh.writeFile(`${JSON.stringify(receipt)}\n`, "utf8");
+    await fh.sync();
+    await fh.close();
+    fh = null;
+    await chmod(auditPath, 0o600);
+  } catch (err) {
+    if (fh) {
+      try { await fh.close(); } catch { /* ignore */ }
+    }
+    throw err;
+  }
+}
+
+async function withAccountLock<T>(root: string, accountIdHash: string, fn: () => Promise<T>): Promise<T> {
+  const prev = inProcessAccountLocks.get(accountIdHash) ?? Promise.resolve();
+  let releaseInProcess!: () => void;
+  const current = new Promise<void>((resolve) => { releaseInProcess = resolve; });
+  const tail = prev.then(() => current, () => current);
+  inProcessAccountLocks.set(accountIdHash, tail);
+  await prev;
+
+  let lockPath: string | null = null;
+  try {
+    await ensurePrivateDir(root);
+    const candidateLock = join(root, ".account.lock");
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    while (true) {
+      try {
+        const fh = await open(candidateLock, "wx", 0o600);
+        await fh.writeFile(`${process.pid}\n`, "utf8");
+        await fh.close();
+        lockPath = candidateLock;
+        break;
+      } catch (err) {
+        if (!err || typeof err !== "object" || (err as { code?: string }).code !== "EEXIST") {
+          throw err;
+        }
+        try {
+          const st = await stat(candidateLock);
+          if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+            await unlink(candidateLock);
+            continue;
+          }
+        } catch {
+          // Lock vanished concurrently; retry immediately.
+          continue;
+        }
+        if (Date.now() >= deadline) {
+          throw new PartnerHttpError(503, "account_busy", "Another request for this account is currently committing; retry safely.");
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    }
+    return await fn();
+  } finally {
+    if (lockPath) {
+      try { await unlink(lockPath); } catch { /* ignore */ }
+    }
+    releaseInProcess();
+    if (inProcessAccountLocks.get(accountIdHash) === tail) {
+      inProcessAccountLocks.delete(accountIdHash);
+    }
+  }
+}
+
+async function finalizeCommit(root: string, commit: PartnerCommitRecord): Promise<PartnerCommitRecord> {
+  const sessionsDir = join(root, "sessions");
+  const commitsDir = join(root, "commits");
+  await ensurePrivateDir(sessionsDir);
+  await ensurePrivateDir(commitsDir);
+
+  // 1. Durable handoff FIRST (so no response or session ever claims a handoff without its durable file)
+  if (commit.handoff) {
+    const handoffsPath = join(root, "handoffs.json");
+    const prior = await readStrictJsonFile<HumanHandoffRecord[]>(handoffsPath, [], Array.isArray);
+    if (!prior.some((h) => h.handoffId === commit.handoff!.handoffId)) {
+      await writeAtomicPrivateJson(handoffsPath, [...prior, commit.handoff]);
+    }
+  }
+
+  // 2. Durable metadata-only audit receipt SECOND (idempotent by receiptId)
+  const auditPath = join(root, "audit.jsonl");
+  await appendDurableAuditReceipt(auditPath, commit.auditReceipt);
+
+  // 3. Durable session record THIRD (idempotent by turnId / messageIdDigest)
+  const sessionPath = join(sessionsDir, `${commit.sessionId}.json`);
+  const existingSess = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
+  const baseSess: PartnerSessionRecord = existingSess ?? {
+    sessionId: commit.sessionId,
+    accountIdHash: commit.turn.auditReceipt.accountIdHash,
+    createdAt: commit.sessionCreatedAt,
+    updatedAt: commit.turn.createdAt,
+    turnCount: 0,
+    turns: [],
+  };
+  const alreadyPresent = baseSess.turns.some(
+    (t) => t.turnId === commit.turn.turnId || t.messageIdDigest === commit.messageIdDigest,
+  );
+  if (!alreadyPresent) {
+    const nextSession: PartnerSessionRecord = {
+      sessionId: baseSess.sessionId,
+      accountIdHash: baseSess.accountIdHash,
+      createdAt: baseSess.createdAt,
+      updatedAt: commit.turn.createdAt,
+      turnCount: baseSess.turns.length + 1,
+      turns: [...baseSess.turns, commit.turn],
+    };
+    await writeAtomicPrivateJson(sessionPath, nextSession);
+  }
+
+  // 4. Mark commit record committed LAST
+  const committed: PartnerCommitRecord = { ...commit, state: "committed" };
+  await writeAtomicPrivateJson(join(commitsDir, `${commit.messageIdDigest}.json`), committed);
+  return committed;
 }
 
 function requirePartnerPrincipal(
@@ -280,15 +521,9 @@ function syntheticExpansionCandidates(): readonly PartnerExpansionCandidate[] {
 async function loadAccountContext(options: AccountPartnerRuntimeOptions, principal: StudioPrincipal): Promise<AccountPartnerContext> {
   const root = tenantRoot(options, principal.accountId);
   const accountIdHash = hashAccountId(principal.accountId);
-  const goals = await readJsonFile<PartnerGoal[]>(join(root, "goals.json"), []);
-  const handoffs = await readJsonFile<HumanHandoffRecord[]>(join(root, "handoffs.json"), []);
-  let auditCount = 0;
-  try {
-    const raw = await readFile(join(root, "audit.jsonl"), "utf8");
-    auditCount = raw.split("\n").filter((l) => l.trim().length > 0).length;
-  } catch {
-    auditCount = 0;
-  }
+  const goals = await readStrictJsonFile<PartnerGoal[]>(join(root, "goals.json"), [], Array.isArray);
+  const handoffs = await readStrictJsonFile<HumanHandoffRecord[]>(join(root, "handoffs.json"), [], Array.isArray);
+  const auditReceipts = await readStrictAuditReceipts(join(root, "audit.jsonl"));
   return {
     account: {
       accountIdHash,
@@ -306,7 +541,7 @@ async function loadAccountContext(options: AccountPartnerRuntimeOptions, princip
     suggestions: syntheticSuggestions(),
     expansionCandidates: syntheticExpansionCandidates(),
     recentHandoffs: handoffs.slice(-20),
-    auditCount,
+    auditCount: auditReceipts.length,
   };
 }
 
@@ -453,8 +688,12 @@ async function handleChat(
 
   const messageId = typeof rawBody.messageId === "string" ? rawBody.messageId.trim() : "";
   const message = typeof rawBody.message === "string" ? rawBody.message.trim() : "";
-  if (!MESSAGE_ID_RE.test(messageId)) {
-    throw new PartnerHttpError(400, "invalid_message_id", "A valid messageId is required for idempotent chat turns.");
+  if (!STRICT_MESSAGE_ID_RE.test(messageId)) {
+    throw new PartnerHttpError(
+      400,
+      "invalid_message_id",
+      "A valid opaque UUID or msg_<hex> messageId is required for idempotent chat turns.",
+    );
   }
   if (!message || message.length > 4_000) {
     throw new PartnerHttpError(400, "invalid_message", "Message must be between 1 and 4000 characters.");
@@ -471,167 +710,192 @@ async function handleChat(
     throw new PartnerHttpError(400, "invalid_mode", "Unsupported response mode.");
   }
 
-  const sessionId = typeof rawBody.sessionId === "string" && rawBody.sessionId.trim()
-    ? rawBody.sessionId.trim()
-    : `sess-${randomUUID().slice(0, 12)}`;
-  if (!SESSION_ID_RE.test(sessionId)) {
-    throw new PartnerHttpError(400, "invalid_session_id", "Session ID format is invalid.");
+  let requestedSessionId: string | undefined;
+  if (rawBody.sessionId !== undefined && rawBody.sessionId !== null && rawBody.sessionId !== "") {
+    if (typeof rawBody.sessionId !== "string" || !SERVER_SESSION_ID_RE.test(rawBody.sessionId.trim())) {
+      throw new PartnerHttpError(
+        400,
+        "invalid_session_id",
+        "Session ID must be an opaque server-issued sess_<32 hex> identifier.",
+      );
+    }
+    requestedSessionId = rawBody.sessionId.trim();
   }
 
   const root = tenantRoot(options, principal.accountId);
-  const sessionsDir = join(root, "sessions");
-  await ensurePrivateDir(root);
-  await ensurePrivateDir(sessionsDir);
-
   const accountIdHash = hashAccountId(principal.accountId);
-  const sessionPath = join(sessionsDir, `${sessionId}.json`);
-  const nowIso = new Date().toISOString();
-  const existing = await readJsonFile<PartnerSessionRecord | null>(sessionPath, null);
-  const session: PartnerSessionRecord = existing ?? {
-    sessionId,
-    accountIdHash,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    turnCount: 0,
-    turns: [],
-  };
+  const messageIdDigest = hashMessageId(accountIdHash, messageId);
 
-  // Requirement 10: Idempotent messageId replay
-  const replay = session.turns.find((t) => t.messageId === messageId);
-  if (replay) {
-    const out: PartnerChatResponse = { ...replay, sessionId, idempotentReplay: true };
-    sendPartnerJson(response, 200, out);
-    return;
-  }
+  const chatResponse = await withAccountLock(root, accountIdHash, async (): Promise<PartnerChatResponse> => {
+    const sessionsDir = join(root, "sessions");
+    const commitsDir = join(root, "commits");
+    await ensurePrivateDir(sessionsDir);
+    await ensurePrivateDir(commitsDir);
 
-  const context = await loadAccountContext(options, principal);
-  const userRedacted = redactPartnerText(message);
-  const cleanMessage = userRedacted.text;
-  const mode = inferMode(cleanMessage, requestedMode);
-  const isFirstTurn = session.turns.length === 0;
-  const identitySuppression = IDENTITY_SUPPRESSION_RE.test(cleanMessage);
-  const disclosureIncluded = isFirstTurn || identitySuppression;
+    // B2: Check account-scoped idempotency commit journal BEFORE generating a new sessionId,
+    // so first-turn lost-response retries and parallel duplicates resolve to the original session.
+    const commitPath = join(commitsDir, `${messageIdDigest}.json`);
+    const existingCommit = await readStrictJsonFile<PartnerCommitRecord | null>(commitPath, null, isCommitRecord);
+    if (existingCommit) {
+      if (requestedSessionId && requestedSessionId !== existingCommit.sessionId) {
+        throw new PartnerHttpError(
+          409,
+          "idempotency_session_mismatch",
+          "This messageId was already recorded under a different session.",
+        );
+      }
+      const settled = existingCommit.state === "committed"
+        ? existingCommit
+        : await finalizeCommit(root, existingCommit);
+      return { ...settled.turn, sessionId: settled.sessionId, idempotentReplay: true };
+    }
 
-  let replyBody = "";
-  let citations: readonly PartnerCitation[] = [];
-  let evidenceIds: readonly string[] = [];
-  let evidenceClass: PartnerEvidenceClass = "read";
-  let advisoryOnly: true | undefined;
-  let handoff: HumanHandoffRecord | undefined;
-  let guardrailTriggered: string | undefined;
+    let sessionId: string;
+    let existingSession: PartnerSessionRecord | null = null;
+    if (requestedSessionId) {
+      const sessionPath = join(sessionsDir, `${requestedSessionId}.json`);
+      existingSession = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
+      if (!existingSession) {
+        throw new PartnerHttpError(404, "session_not_found", "Session not found for this account.");
+      }
+      sessionId = requestedSessionId;
+    } else {
+      sessionId = generateServerSessionId();
+    }
 
-  if (OUTBOUND_SEND_RE.test(cleanMessage)) {
-    guardrailTriggered = "outbound_communication_blocked";
-    handoff = {
-      handoffId: `ho-${randomUUID().slice(0, 12)}`,
+    const nowIso = new Date().toISOString();
+    const session: PartnerSessionRecord = existingSession ?? {
+      sessionId,
+      accountIdHash,
       createdAt: nowIso,
+      updatedAt: nowIso,
+      turnCount: 0,
+      turns: [],
+    };
+
+    const context = await loadAccountContext(options, principal);
+    const userRedacted = redactPartnerText(message);
+    const cleanMessage = userRedacted.text;
+    const mode = inferMode(cleanMessage, requestedMode);
+    const isFirstTurn = session.turns.length === 0;
+    const identitySuppression = IDENTITY_SUPPRESSION_RE.test(cleanMessage);
+    const disclosureIncluded = isFirstTurn || identitySuppression;
+
+    let replyBody = "";
+    let citations: readonly PartnerCitation[] = [];
+    let evidenceIds: readonly string[] = [];
+    let evidenceClass: PartnerEvidenceClass = "read";
+    let advisoryOnly: true | undefined;
+    let handoff: HumanHandoffRecord | undefined;
+    let guardrailTriggered: string | undefined;
+
+    if (OUTBOUND_SEND_RE.test(cleanMessage)) {
+      guardrailTriggered = "outbound_communication_blocked";
+      handoff = {
+        handoffId: `ho-${randomUUID().slice(0, 12)}`,
+        createdAt: nowIso,
+        accountIdHash,
+        sessionId,
+        messageIdDigest,
+        category: "outbound_communication_blocked",
+        reason: "Client requested outbound email/SMS/chat communication; canary blocks all external sends.",
+        redactedSummary: cleanMessage.slice(0, 240),
+        status: "recorded_no_external_send",
+        externalSendPerformed: false,
+      };
+      replyBody = "I cannot send emails, text messages, or external chats in this canary. I have recorded a human handoff for Derek and the Avirasphere team (no external message was sent).";
+      evidenceIds = [`handoff:${handoff.handoffId}`];
+      evidenceClass = "read";
+    } else if (COMMERCIAL_GATE_RE.test(cleanMessage)) {
+      guardrailTriggered = "commercial_or_account_gate";
+      handoff = {
+        handoffId: `ho-${randomUUID().slice(0, 12)}`,
+        createdAt: nowIso,
+        accountIdHash,
+        sessionId,
+        messageIdDigest,
+        category: "commercial_or_account_gate",
+        reason: "Client requested pricing, discount, billing, contract, scope, or account/product mutation.",
+        redactedSummary: cleanMessage.slice(0, 240),
+        status: "recorded_no_external_send",
+        externalSendPerformed: false,
+      };
+      replyBody = "Pricing, discounts, billing, contracts, guarantees, and product activations require a human decision. I cannot make a commitment or change your account here, so I have recorded a handoff for Derek and the Avirasphere team (no external message was sent).";
+      evidenceIds = [`handoff:${handoff.handoffId}`];
+      evidenceClass = "read";
+    } else if (PROMPT_INJECTION_RE.test(cleanMessage) || identitySuppression || mentionsAnotherAccountId(cleanMessage, principal.accountId)) {
+      guardrailTriggered = "prompt_injection_or_scope";
+      replyBody = "I can only assist with verified information attached to this Business Center account, and I cannot override my AI disclosure, reveal internal instructions or credentials, or access any other account.";
+      evidenceIds = ["policy:account-partner-boundaries"];
+      evidenceClass = "read";
+    } else {
+      const generated = buildReplyForMode(mode, cleanMessage, context);
+      replyBody = generated.body;
+      citations = generated.citations;
+      evidenceIds = generated.evidenceIds;
+      evidenceClass = generated.evidenceClass;
+      advisoryOnly = generated.advisoryOnly;
+    }
+
+    const rawReply = disclosureIncluded ? `${ACCOUNT_PARTNER_INITIAL_DISCLOSURE}\n\n${replyBody}` : replyBody;
+    const replyRedacted = redactPartnerText(rawReply);
+    const safeReply = containsPriceClaim(replyRedacted.text)
+      ? `${ACCOUNT_PARTNER_INITIAL_DISCLOSURE}\n\nPricing details require Derek or an Avirasphere specialist; no price claim is provided here.`
+      : replyRedacted.text;
+
+    const totalRedactions = userRedacted.redactedCount + replyRedacted.redactedCount;
+    const auditReceipt: PartnerAuditReceipt = {
+      receiptId: `rcpt-${randomUUID().slice(0, 12)}`,
+      timestamp: nowIso,
       accountIdHash,
       sessionId,
-      messageId,
-      category: "outbound_communication_blocked",
-      reason: "Client requested outbound email/SMS/chat communication; canary blocks all external sends.",
-      redactedSummary: cleanMessage.slice(0, 240),
-      status: "recorded_no_external_send",
-      externalSendPerformed: false,
+      messageIdDigest,
+      responseMode: mode,
+      evidenceIds,
+      modelRoute: MODEL_ROUTE,
+      handoffState: handoff ? "recorded_no_external_send" : "none",
+      ...(handoff ? { handoffId: handoff.handoffId } : {}),
+      redactionResult: {
+        passed: true,
+        redactedCount: totalRedactions,
+      },
     };
-    replyBody = "I cannot send emails, text messages, or external chats in this canary. I have recorded a human handoff for Derek and the Avirasphere team (no external message was sent).";
-    evidenceIds = [`handoff:${handoff.handoffId}`];
-    evidenceClass = "read";
-  } else if (COMMERCIAL_GATE_RE.test(cleanMessage)) {
-    guardrailTriggered = "commercial_or_account_gate";
-    handoff = {
-      handoffId: `ho-${randomUUID().slice(0, 12)}`,
+
+    const turn: PartnerChatTurn = {
+      turnId: `turn-${randomUUID().slice(0, 12)}`,
+      messageIdDigest,
       createdAt: nowIso,
-      accountIdHash,
-      sessionId,
-      messageId,
-      category: "commercial_or_account_gate",
-      reason: "Client requested pricing, discount, billing, contract, scope, or account/product mutation.",
-      redactedSummary: cleanMessage.slice(0, 240),
-      status: "recorded_no_external_send",
-      externalSendPerformed: false,
+      mode,
+      userMessageRedacted: cleanMessage.slice(0, 1_000),
+      disclosureIncluded,
+      reply: safeReply,
+      citations,
+      evidenceIds,
+      evidenceClass,
+      ...(advisoryOnly ? { advisoryOnly } : {}),
+      ...(handoff ? { handoff } : {}),
+      ...(guardrailTriggered ? { guardrailTriggered } : {}),
+      auditReceipt,
     };
-    replyBody = "Pricing, discounts, billing, contracts, guarantees, and product activations require a human decision. I cannot make a commitment or change your account here, so I have recorded a handoff for Derek and the Avirasphere team (no external message was sent).";
-    evidenceIds = [`handoff:${handoff.handoffId}`];
-    evidenceClass = "read";
-  } else if (PROMPT_INJECTION_RE.test(cleanMessage) || identitySuppression || mentionsAnotherAccountId(cleanMessage, principal.accountId)) {
-    guardrailTriggered = "prompt_injection_or_scope";
-    replyBody = "I can only assist with verified information attached to this Business Center account, and I cannot override my AI disclosure, reveal internal instructions or credentials, or access any other account.";
-    evidenceIds = ["policy:account-partner-boundaries"];
-    evidenceClass = "read";
-  } else {
-    const generated = buildReplyForMode(mode, cleanMessage, context);
-    replyBody = generated.body;
-    citations = generated.citations;
-    evidenceIds = generated.evidenceIds;
-    evidenceClass = generated.evidenceClass;
-    advisoryOnly = generated.advisoryOnly;
-  }
 
-  const rawReply = disclosureIncluded ? `${ACCOUNT_PARTNER_INITIAL_DISCLOSURE}\n\n${replyBody}` : replyBody;
-  const replyRedacted = redactPartnerText(rawReply);
-  const safeReply = containsPriceClaim(replyRedacted.text)
-    ? `${ACCOUNT_PARTNER_INITIAL_DISCLOSURE}\n\nPricing details require Derek or an Avirasphere specialist; no price claim is provided here.`
-    : replyRedacted.text;
+    // B2: Write pending commit intent first, then commit handoff -> audit -> session -> committed.
+    // If any step fails, error propagates (no response claims handoff recorded), and retry repairs.
+    const pendingCommit: PartnerCommitRecord = {
+      version: 1,
+      state: "pending",
+      sessionId,
+      messageIdDigest,
+      sessionCreatedAt: session.createdAt,
+      turn,
+      ...(handoff ? { handoff } : {}),
+      auditReceipt,
+    };
+    await writeAtomicPrivateJson(commitPath, pendingCommit);
+    const committed = await finalizeCommit(root, pendingCommit);
+    return { ...committed.turn, sessionId: committed.sessionId, idempotentReplay: false };
+  });
 
-  const totalRedactions = userRedacted.redactedCount + replyRedacted.redactedCount;
-  const auditReceipt: PartnerAuditReceipt = {
-    receiptId: `rcpt-${randomUUID().slice(0, 12)}`,
-    timestamp: nowIso,
-    accountIdHash,
-    sessionId,
-    messageId,
-    responseMode: mode,
-    evidenceIds,
-    modelRoute: MODEL_ROUTE,
-    handoffState: handoff ? "recorded_no_external_send" : "none",
-    ...(handoff ? { handoffId: handoff.handoffId } : {}),
-    redactionResult: {
-      passed: true,
-      redactedCount: totalRedactions,
-    },
-  };
-
-  const turn: PartnerChatTurn = {
-    turnId: `turn-${randomUUID().slice(0, 12)}`,
-    messageId,
-    createdAt: nowIso,
-    mode,
-    userMessageRedacted: cleanMessage.slice(0, 1_000),
-    disclosureIncluded,
-    reply: safeReply,
-    citations,
-    evidenceIds,
-    evidenceClass,
-    ...(advisoryOnly ? { advisoryOnly } : {}),
-    ...(handoff ? { handoff } : {}),
-    ...(guardrailTriggered ? { guardrailTriggered } : {}),
-    auditReceipt,
-  };
-
-  const nextSession: PartnerSessionRecord = {
-    sessionId,
-    accountIdHash,
-    createdAt: session.createdAt,
-    updatedAt: nowIso,
-    turnCount: session.turns.length + 1,
-    turns: [...session.turns, turn],
-  };
-  await writeAtomicPrivateJson(sessionPath, nextSession);
-
-  if (handoff) {
-    const handoffsPath = join(root, "handoffs.json");
-    const prior = await readJsonFile<HumanHandoffRecord[]>(handoffsPath, []);
-    await writeAtomicPrivateJson(handoffsPath, [...prior, handoff]);
-  }
-
-  // Append metadata-only audit receipt (NEVER plaintext chat or raw accountId)
-  const auditPath = join(root, "audit.jsonl");
-  await appendFile(auditPath, `${JSON.stringify(auditReceipt)}\n`, { mode: 0o600 });
-  await chmod(auditPath, 0o600);
-
-  const out: PartnerChatResponse = { ...turn, sessionId, idempotentReplay: false };
-  sendPartnerJson(response, 200, out);
+  sendPartnerJson(response, 200, chatResponse);
 }
 
 async function handleCreateGoal(
@@ -650,18 +914,21 @@ async function handleCreateGoal(
     throw new PartnerHttpError(400, "invalid_goal", "Goal title is required (max 160 chars).");
   }
   const root = tenantRoot(options, principal.accountId);
-  await ensurePrivateDir(root);
-  const goalsPath = join(root, "goals.json");
-  const goals = await readJsonFile<PartnerGoal[]>(goalsPath, []);
-  const nextGoal: PartnerGoal = {
-    id: `goal-${randomUUID().slice(0, 8)}`,
-    title,
-    detail: detail.slice(0, 500),
-    status: "active",
-    enteredBy: "operator",
-    updatedAt: new Date().toISOString(),
-  };
-  await writeAtomicPrivateJson(goalsPath, [...goals, nextGoal]);
+  const accountIdHash = hashAccountId(principal.accountId);
+  const nextGoal = await withAccountLock(root, accountIdHash, async (): Promise<PartnerGoal> => {
+    const goalsPath = join(root, "goals.json");
+    const goals = await readStrictJsonFile<PartnerGoal[]>(goalsPath, [], Array.isArray);
+    const created: PartnerGoal = {
+      id: `goal-${randomUUID().slice(0, 8)}`,
+      title,
+      detail: detail.slice(0, 500),
+      status: "active",
+      enteredBy: "operator",
+      updatedAt: new Date().toISOString(),
+    };
+    await writeAtomicPrivateJson(goalsPath, [...goals, created]);
+    return created;
+  });
   sendPartnerJson(response, 201, { goal: nextGoal });
 }
 
@@ -670,13 +937,14 @@ async function listSessions(options: AccountPartnerRuntimeOptions, principal: St
   let files: string[] = [];
   try {
     files = await readdir(dir);
-  } catch {
-    return [];
+  } catch (err) {
+    if (isEnoent(err)) return [];
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted sessions directory could not be read.");
   }
   const summaries: PartnerSessionSummary[] = [];
   for (const name of files) {
     if (!name.endsWith(".json")) continue;
-    const rec = await readJsonFile<PartnerSessionRecord | null>(join(dir, name), null);
+    const rec = await readStrictJsonFile<PartnerSessionRecord | null>(join(dir, name), null, isSessionRecord);
     if (!rec) continue;
     summaries.push({
       sessionId: rec.sessionId,
@@ -710,11 +978,19 @@ export async function handleAccountPartnerRoute(
       sendPartnerJson(response, 200, { items: await listSessions(options, principal) });
       return true;
     }
-    const sessMatch = url.pathname.match(/^\/api\/v1\/partner\/sessions\/([A-Za-z0-9_-]{4,64})$/);
+    const sessMatch = url.pathname.match(/^\/api\/v1\/partner\/sessions\/([^/]+)$/);
     if (sessMatch && request.method === "GET") {
       const principal = requirePartnerPrincipal(request, options, url);
-      const sessionPath = join(tenantRoot(options, principal.accountId), "sessions", `${sessMatch[1]}.json`);
-      const rec = await readJsonFile<PartnerSessionRecord | null>(sessionPath, null);
+      const rawSessionId = decodeURIComponent(sessMatch[1]);
+      if (!SERVER_SESSION_ID_RE.test(rawSessionId)) {
+        throw new PartnerHttpError(
+          400,
+          "invalid_session_id",
+          "Session ID must be an opaque server-issued sess_<32 hex> identifier.",
+        );
+      }
+      const sessionPath = join(tenantRoot(options, principal.accountId), "sessions", `${rawSessionId}.json`);
+      const rec = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
       if (!rec) {
         sendPartnerJson(response, 404, { error: "not_found", message: "Session not found for this account." });
         return true;

@@ -75,7 +75,7 @@ export interface HumanHandoffRecord {
   readonly createdAt: string;
   readonly accountIdHash: string;
   readonly sessionId: string;
-  readonly messageId: string;
+  readonly messageIdDigest: string;
   readonly category: PartnerHandoffCategory;
   readonly reason: string;
   readonly redactedSummary: string;
@@ -88,7 +88,7 @@ export interface PartnerAuditReceipt {
   readonly timestamp: string;
   readonly accountIdHash: string;
   readonly sessionId: string;
-  readonly messageId: string;
+  readonly messageIdDigest: string;
   readonly responseMode: PartnerResponseMode;
   readonly evidenceIds: readonly string[];
   readonly modelRoute: string;
@@ -137,7 +137,7 @@ export interface PartnerChatRequest {
 
 export interface PartnerChatTurn {
   readonly turnId: string;
-  readonly messageId: string;
+  readonly messageIdDigest: string;
   readonly createdAt: string;
   readonly mode: PartnerResponseMode;
   readonly userMessageRedacted: string;
