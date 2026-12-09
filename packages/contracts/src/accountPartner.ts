@@ -170,11 +170,15 @@ export interface PartnerSessionRecord extends PartnerSessionSummary {
 }
 
 const SECRET_PATTERNS: readonly RegExp[] = [
-  /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /(?:sk|pk|rk|hf|ghp|gho|xoxb)_[A-Za-z0-9_-]{12,}/g,
-  /avirasphere_studio_(?:session|oidc)=[^;\s]+/gi,
-  /(?:cookie|authorization|password|secret|private[_ -]?key|api[_ -]?key)\s*[:=]\s*[^\s,;]+/gi,
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}\b/gi,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+  /\b(?:sk|pk|rk|hf|ghp|gho|github_pat|xoxb|api|key|tok|secret|token)[_-][A-Za-z0-9_-]{12,}\b/gi,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\b(?:avirasphere_studio_(?:session|oidc)|session_secret|set-cookie|cookie)\s*[:=]\s*[^\s;,]{8,}/gi,
+  /\b(?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|private[_-]?key|authorization|x-api-key|credential|token)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s;,)\]}]+)/gi,
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+  /\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
 ];
 
 export function redactPartnerText(input: string): { readonly text: string; readonly redactedCount: number } {

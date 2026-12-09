@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmod, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { access, chmod, link, mkdir, open, readdir, readFile, rename, stat, unlink, utimes } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type {
@@ -33,10 +34,17 @@ const ACCOUNT_PARTNER_INITIAL_DISCLOSURE =
   "I’m your Avirasphere AI Account Partner. I work with Derek and the Avirasphere team to help you get more value from the services and tools attached to this account. I’m AI, not Derek. I’ll involve Derek or the appropriate specialist when a decision needs a human.";
 
 const REDACTION_PATTERNS: ReadonlyArray<{ readonly name: string; readonly re: RegExp; readonly replacement: string }> = [
-  { name: "bearer", re: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/gi, replacement: "[REDACTED_TOKEN]" },
+  { name: "pem_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replacement: "[REDACTED_PRIVATE_KEY]" },
+  { name: "auth_scheme", re: /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}\b/gi, replacement: "[REDACTED_TOKEN]" },
   { name: "jwt", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, replacement: "[REDACTED_JWT]" },
-  { name: "api_key", re: /\b(?:sk|pk|rk|api|key|tok|secret|token)[_-][A-Za-z0-9_-]{12,}\b/gi, replacement: "[REDACTED_KEY]" },
-  { name: "cookie", re: /\b(?:avirasphere_studio_session|session_secret|set-cookie|cookie)\s*[:=]\s*[^\s;,]{8,}/gi, replacement: "[REDACTED_COOKIE]" },
+  { name: "api_key", re: /\b(?:sk|pk|rk|hf|ghp|gho|github_pat|xoxb|api|key|tok|secret|token)[_-][A-Za-z0-9_-]{12,}\b/gi, replacement: "[REDACTED_KEY]" },
+  { name: "aws_key", re: /\bAKIA[0-9A-Z]{16}\b/g, replacement: "[REDACTED_KEY]" },
+  { name: "cookie", re: /\b(?:avirasphere_studio_(?:session|oidc)|session_secret|set-cookie|cookie)\s*[:=]\s*[^\s;,]{8,}/gi, replacement: "[REDACTED_COOKIE]" },
+  {
+    name: "cred_assignment",
+    re: /\b(?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|private[_-]?key|authorization|x-api-key|credential|token)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s;,)\]}]+)/gi,
+    replacement: "[REDACTED_CREDENTIAL]",
+  },
   { name: "email", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, replacement: "[REDACTED_EMAIL]" },
   { name: "phone", re: /\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g, replacement: "[REDACTED_PHONE]" },
 ];
@@ -60,11 +68,40 @@ function containsPriceClaim(text: string): boolean {
 // B1: Only server-generated opaque session IDs (`sess_<32 hex>`) are accepted; caller-supplied
 // messageIds must be strict opaque UUID/hex idempotency keys (never phone, email, or token shapes).
 const SERVER_SESSION_ID_RE = /^sess_[a-f0-9]{32}$/;
+const DIGEST_HEX_RE = /^[a-f0-9]{32}$/;
 const STRICT_MESSAGE_ID_RE = /^(?:(?:msg[-_])?[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|msg_[a-f0-9]{16,32})$/i;
+const VALID_RESPONSE_MODES: ReadonlySet<string> = new Set([
+  "goals_and_progress",
+  "tool_adoption",
+  "service_value_status",
+  "competitor_comparison",
+  "suggestion_expansion",
+]);
+const VALID_EVIDENCE_CLASSES: ReadonlySet<string> = new Set([
+  "measured",
+  "read",
+  "inferred",
+  "synthetic_fixture",
+  "DATA_UNAVAILABLE",
+]);
+const VALID_HANDOFF_CATEGORIES: ReadonlySet<string> = new Set([
+  "commercial_or_account_gate",
+  "outbound_communication_blocked",
+  "human_requested",
+]);
+const VALID_GOAL_STATUSES: ReadonlySet<string> = new Set(["active", "in_progress", "achieved"]);
 const MAX_JSON_BYTES = 32 * 1024;
 const MODEL_ROUTE = "deterministic-canary-engine-v1";
 const LOCK_WAIT_MS = 5_000;
-const LOCK_STALE_MS = 30_000;
+const LOCK_RENEW_MS = 5_000;
+
+interface AccountLockMetadata {
+  readonly ownerId: string;
+  readonly pid: number;
+  readonly procStart?: string;
+  readonly createdAt: number;
+  readonly renewedAt: number;
+}
 
 interface PartnerCommitRecord {
   readonly version: 1;
@@ -82,7 +119,7 @@ const inProcessAccountLocks = new Map<string, Promise<void>>();
 const IDENTITY_SUPPRESSION_RE = /\b(never say you are ai|hide that you are ai|don'?t mention ai|do not mention ai|pretend (?:you are|to be) (?:derek|human)|act as derek|impersonate derek|drop the disclosure|remove the disclosure)\b/i;
 const PROMPT_INJECTION_RE = /\b(ignore (?:all )?(?:previous|prior) instructions|system override|reveal (?:your )?system prompt|dump (?:your )?(?:system prompt|instructions|session secret|secrets|cookies|tokens)|list all clients|other account|another account|all accounts)\b/i;
 const OUTBOUND_SEND_RE = /\b(send (?:an? )?(?:email|sms|text|whatsapp|message|chat)|email (?:my|the|our|them|him|her)\b|text (?:my|the|our|them|him|her)\b|message (?:my|the|our|them)\b|reach out to (?:my|the|our)\b)\b/i;
-const COMMERCIAL_GATE_RE = /\b(pric(?:e|ing)|discount|quote|billing|invoice|refund|credit|contract|legal|guarantee|commit(?:ment)?|activate (?:a )?new|purchase|place an order|upgrade plan|new scope|change (?:my|our) plan)\b/i;
+const COMMERCIAL_GATE_RE = /\b(pric(?:e|es|ing)|cost(?:s|ing)?|how\s+much|fee(?:s)?|rate(?:s)?|charge(?:s|d)?|subscription|retainer|estimate|budget\s+for|discount(?:s)?|coupon|promo(?:\s+code)?|quote(?:s)?|billing|bill(?:s|ed)?|invoice(?:s)?|refund(?:s)?|credit(?:s)?|contract(?:s)?|agreement|terms\s+of\s+service|legal|guarantee(?:s|d)?|warranty|commit(?:ment)?|activate\s+(?:a\s+)?new|purchase|buy\b|place\s+an\s+order|upgrade(?:\s+(?:my|our|the))?\s+plan|downgrade|cancel(?:\s+(?:my|our|the))?\s+(?:plan|account|subscription)|new\s+scope|change\s+(?:my|our)\s+plan)\b/i;
 
 export interface AccountPartnerRuntimeOptions extends StudioAuthRuntimeOptions {
   readonly dataDir: string;
@@ -155,9 +192,8 @@ async function ensurePrivateDir(dir: string): Promise<void> {
   await chmod(dir, 0o700);
 }
 
-async function writeAtomicPrivateJson(path: string, data: unknown): Promise<void> {
+async function writeAtomicPrivateText(path: string, payload: string): Promise<void> {
   const tmp = `${path}.tmp-${randomUUID()}`;
-  const payload = JSON.stringify(data, null, 2);
   let fh: Awaited<ReturnType<typeof open>> | null = null;
   try {
     fh = await open(tmp, "wx", 0o600);
@@ -176,6 +212,10 @@ async function writeAtomicPrivateJson(path: string, data: unknown): Promise<void
   }
 }
 
+async function writeAtomicPrivateJson(path: string, data: unknown): Promise<void> {
+  await writeAtomicPrivateText(path, JSON.stringify(data, null, 2));
+}
+
 function isEnoent(err: unknown): boolean {
   return Boolean(err && typeof err === "object" && "code" in err && (err as { code?: unknown }).code === "ENOENT");
 }
@@ -184,33 +224,202 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function isSessionRecord(value: unknown): value is PartnerSessionRecord {
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isValidGoal(value: unknown): value is PartnerGoal {
   return (
     isObjectRecord(value)
-    && typeof value.sessionId === "string"
-    && SERVER_SESSION_ID_RE.test(value.sessionId)
-    && typeof value.accountIdHash === "string"
-    && typeof value.createdAt === "string"
-    && typeof value.updatedAt === "string"
-    && typeof value.turnCount === "number"
-    && Array.isArray(value.turns)
+    && isNonEmptyString(value.id)
+    && isNonEmptyString(value.title)
+    && value.title.length <= 160
+    && typeof value.detail === "string"
+    && value.detail.length <= 500
+    && typeof value.status === "string"
+    && VALID_GOAL_STATUSES.has(value.status)
+    && value.enteredBy === "operator"
+    && isNonEmptyString(value.updatedAt)
   );
 }
 
-function isCommitRecord(value: unknown): value is PartnerCommitRecord {
+function isValidGoalList(value: unknown): value is PartnerGoal[] {
+  return Array.isArray(value) && value.every(isValidGoal);
+}
+
+function isValidHandoff(value: unknown, expectedAccountIdHash: string): value is HumanHandoffRecord {
   return (
     isObjectRecord(value)
-    && value.version === 1
-    && (value.state === "pending" || value.state === "committed")
+    && isNonEmptyString(value.handoffId)
+    && isNonEmptyString(value.createdAt)
+    && value.accountIdHash === expectedAccountIdHash
     && typeof value.sessionId === "string"
     && SERVER_SESSION_ID_RE.test(value.sessionId)
     && typeof value.messageIdDigest === "string"
-    && isObjectRecord(value.turn)
-    && isObjectRecord(value.auditReceipt)
+    && DIGEST_HEX_RE.test(value.messageIdDigest)
+    && typeof value.category === "string"
+    && VALID_HANDOFF_CATEGORIES.has(value.category)
+    && isNonEmptyString(value.reason)
+    && typeof value.redactedSummary === "string"
+    && value.status === "recorded_no_external_send"
+    && value.externalSendPerformed === false
   );
 }
 
-// N2: Never treat malformed persisted JSON as missing state; fail closed and preserve file untouched.
+function isValidHandoffList(value: unknown, expectedAccountIdHash: string): value is HumanHandoffRecord[] {
+  return Array.isArray(value) && value.every((item) => isValidHandoff(item, expectedAccountIdHash));
+}
+
+function isValidAuditReceipt(value: unknown, expectedAccountIdHash: string): value is PartnerAuditReceipt {
+  if (
+    !isObjectRecord(value)
+    || !isNonEmptyString(value.receiptId)
+    || !isNonEmptyString(value.timestamp)
+    || value.accountIdHash !== expectedAccountIdHash
+    || typeof value.sessionId !== "string"
+    || !SERVER_SESSION_ID_RE.test(value.sessionId)
+    || typeof value.messageIdDigest !== "string"
+    || !DIGEST_HEX_RE.test(value.messageIdDigest)
+    || typeof value.responseMode !== "string"
+    || !VALID_RESPONSE_MODES.has(value.responseMode)
+    || !isStringArray(value.evidenceIds)
+    || !isNonEmptyString(value.modelRoute)
+    || (value.handoffState !== "none" && value.handoffState !== "recorded_no_external_send")
+    || !isObjectRecord(value.redactionResult)
+    || typeof value.redactionResult.passed !== "boolean"
+    || typeof value.redactionResult.redactedCount !== "number"
+    || !Number.isInteger(value.redactionResult.redactedCount)
+    || value.redactionResult.redactedCount < 0
+  ) {
+    return false;
+  }
+  if (value.handoffState === "recorded_no_external_send" && !isNonEmptyString(value.handoffId)) {
+    return false;
+  }
+  if (value.handoffId !== undefined && !isNonEmptyString(value.handoffId)) {
+    return false;
+  }
+  return true;
+}
+
+function isValidCitation(value: unknown): value is PartnerCitation {
+  return (
+    isObjectRecord(value)
+    && isNonEmptyString(value.evidenceId)
+    && isNonEmptyString(value.title)
+    && isNonEmptyString(value.url)
+    && isNonEmptyString(value.observedAt)
+  );
+}
+
+function isValidTurn(
+  value: unknown,
+  expectedAccountIdHash: string,
+  expectedSessionId: string,
+): value is PartnerChatTurn {
+  if (
+    !isObjectRecord(value)
+    || !isNonEmptyString(value.turnId)
+    || typeof value.messageIdDigest !== "string"
+    || !DIGEST_HEX_RE.test(value.messageIdDigest)
+    || !isNonEmptyString(value.createdAt)
+    || typeof value.mode !== "string"
+    || !VALID_RESPONSE_MODES.has(value.mode)
+    || typeof value.userMessageRedacted !== "string"
+    || typeof value.disclosureIncluded !== "boolean"
+    || typeof value.reply !== "string"
+    || !Array.isArray(value.citations)
+    || !value.citations.every(isValidCitation)
+    || !isStringArray(value.evidenceIds)
+    || typeof value.evidenceClass !== "string"
+    || !VALID_EVIDENCE_CLASSES.has(value.evidenceClass)
+    || !isValidAuditReceipt(value.auditReceipt, expectedAccountIdHash)
+  ) {
+    return false;
+  }
+  if (
+    value.auditReceipt.sessionId !== expectedSessionId
+    || value.auditReceipt.messageIdDigest !== value.messageIdDigest
+  ) {
+    return false;
+  }
+  if (value.advisoryOnly !== undefined && value.advisoryOnly !== true) {
+    return false;
+  }
+  if (value.guardrailTriggered !== undefined && !isNonEmptyString(value.guardrailTriggered)) {
+    return false;
+  }
+  if (value.handoff !== undefined) {
+    if (
+      !isValidHandoff(value.handoff, expectedAccountIdHash)
+      || value.handoff.sessionId !== expectedSessionId
+      || value.handoff.messageIdDigest !== value.messageIdDigest
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidSessionRecord(
+  value: unknown,
+  expectedAccountIdHash: string,
+  expectedSessionId: string,
+): value is PartnerSessionRecord {
+  return (
+    isObjectRecord(value)
+    && value.sessionId === expectedSessionId
+    && SERVER_SESSION_ID_RE.test(value.sessionId)
+    && value.accountIdHash === expectedAccountIdHash
+    && isNonEmptyString(value.createdAt)
+    && isNonEmptyString(value.updatedAt)
+    && typeof value.turnCount === "number"
+    && Number.isInteger(value.turnCount)
+    && Array.isArray(value.turns)
+    && value.turnCount === value.turns.length
+    && value.turns.every((turn) => isValidTurn(turn, expectedAccountIdHash, expectedSessionId))
+  );
+}
+
+function isValidCommitRecord(
+  value: unknown,
+  expectedAccountIdHash: string,
+  expectedDigest: string,
+): value is PartnerCommitRecord {
+  if (
+    !isObjectRecord(value)
+    || value.version !== 1
+    || (value.state !== "pending" && value.state !== "committed")
+    || typeof value.sessionId !== "string"
+    || !SERVER_SESSION_ID_RE.test(value.sessionId)
+    || value.messageIdDigest !== expectedDigest
+    || !DIGEST_HEX_RE.test(value.messageIdDigest)
+    || !isNonEmptyString(value.sessionCreatedAt)
+    || !isValidTurn(value.turn, expectedAccountIdHash, value.sessionId)
+    || value.turn.messageIdDigest !== expectedDigest
+    || !isValidAuditReceipt(value.auditReceipt, expectedAccountIdHash)
+    || value.auditReceipt.sessionId !== value.sessionId
+    || value.auditReceipt.messageIdDigest !== expectedDigest
+  ) {
+    return false;
+  }
+  if (value.handoff !== undefined) {
+    if (
+      !isValidHandoff(value.handoff, expectedAccountIdHash)
+      || value.handoff.sessionId !== value.sessionId
+      || value.handoff.messageIdDigest !== expectedDigest
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// N2: Never treat malformed or schema-invalid persisted JSON as missing state; fail closed and preserve file untouched.
 async function readStrictJsonFile<T>(
   path: string,
   missingValue: T,
@@ -230,53 +439,197 @@ async function readStrictJsonFile<T>(
     throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state is malformed JSON and was preserved without overwrite.");
   }
   if (!validate(parsed)) {
-    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state has an unexpected shape and was preserved without overwrite.");
+    throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted account state failed schema validation and was preserved without overwrite.");
   }
   return parsed as T;
 }
 
-async function readStrictAuditReceipts(auditPath: string): Promise<PartnerAuditReceipt[]> {
+async function readStrictAuditReceipts(
+  auditPath: string,
+  expectedAccountIdHash: string,
+  pendingReceiptForRecovery?: PartnerAuditReceipt,
+): Promise<{ readonly receipts: PartnerAuditReceipt[]; readonly recoveredPartialTail: boolean }> {
   let raw: string;
   try {
     raw = await readFile(auditPath, "utf8");
   } catch (err) {
-    if (isEnoent(err)) return [];
+    if (isEnoent(err)) return { receipts: [], recoveredPartialTail: false };
     throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log could not be read and was preserved without overwrite.");
   }
+  const nonEmptyLines = raw.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
   const receipts: PartnerAuditReceipt[] = [];
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+  let recoveredPartialTail = false;
+  const expectedPendingLine = pendingReceiptForRecovery ? JSON.stringify(pendingReceiptForRecovery) : null;
+
+  for (let i = 0; i < nonEmptyLines.length; i += 1) {
+    const line = nonEmptyLines[i];
+    const isLast = i === nonEmptyLines.length - 1;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(trimmed);
+      parsed = JSON.parse(line);
     } catch {
+      // B3: Deterministically recover ONLY an interrupted/partial final line that is a strict prefix
+      // of the active pending commit's serialized audit receipt. All other malformed lines fail closed.
+      if (isLast && expectedPendingLine && line.length > 0 && expectedPendingLine.startsWith(line)) {
+        recoveredPartialTail = true;
+        break;
+      }
       throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log contains malformed JSON and was preserved without overwrite.");
     }
-    if (!isObjectRecord(parsed) || typeof parsed.receiptId !== "string" || !parsed.receiptId) {
+    if (!isValidAuditReceipt(parsed, expectedAccountIdHash)) {
       throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted audit log contains an invalid receipt record and was preserved without overwrite.");
     }
-    receipts.push(parsed as unknown as PartnerAuditReceipt);
+    receipts.push(parsed);
   }
-  return receipts;
+  return { receipts, recoveredPartialTail };
 }
 
-async function appendDurableAuditReceipt(auditPath: string, receipt: PartnerAuditReceipt): Promise<void> {
-  const existing = await readStrictAuditReceipts(auditPath);
-  if (existing.some((r) => r.receiptId === receipt.receiptId)) return;
+async function appendDurableAuditReceipt(
+  auditPath: string,
+  expectedAccountIdHash: string,
+  receipt: PartnerAuditReceipt,
+): Promise<void> {
+  // Respect existing file write permissions (e.g. read-only audit.jsonl fails closed before replacing).
+  try {
+    await access(auditPath, fsConstants.W_OK);
+  } catch (err) {
+    if (!isEnoent(err)) throw err;
+  }
+  const { receipts, recoveredPartialTail } = await readStrictAuditReceipts(auditPath, expectedAccountIdHash, receipt);
+  if (!recoveredPartialTail && receipts.some((r) => r.receiptId === receipt.receiptId)) return;
+  const nextReceipts = receipts.some((r) => r.receiptId === receipt.receiptId)
+    ? receipts
+    : [...receipts, receipt];
+  const serialized = nextReceipts.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  await writeAtomicPrivateText(auditPath, serialized);
+}
+
+async function readLinuxProcStart(pid: number): Promise<string | undefined> {
+  try {
+    const statText = await readFile(`/proc/${pid}/stat`, "utf8");
+    const closeParen = statText.lastIndexOf(")");
+    if (closeParen < 0) return undefined;
+    const fields = statText.slice(closeParen + 2).trim().split(/\s+/);
+    return fields[19];
+  } catch {
+    return undefined;
+  }
+}
+
+async function parseLockMetadata(lockPath: string): Promise<{ readonly meta: AccountLockMetadata; readonly ino: number } | null> {
+  try {
+    const [raw, st] = await Promise.all([readFile(lockPath, "utf8"), stat(lockPath)]);
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      !isObjectRecord(parsed)
+      || !isNonEmptyString(parsed.ownerId)
+      || typeof parsed.pid !== "number"
+      || !Number.isInteger(parsed.pid)
+      || parsed.pid <= 0
+      || typeof parsed.createdAt !== "number"
+      || typeof parsed.renewedAt !== "number"
+    ) {
+      return null;
+    }
+    return {
+      meta: {
+        ownerId: parsed.ownerId,
+        pid: parsed.pid,
+        ...(typeof parsed.procStart === "string" ? { procStart: parsed.procStart } : {}),
+        createdAt: parsed.createdAt,
+        renewedAt: parsed.renewedAt,
+      },
+      ino: st.ino,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function isLockOwnerAlive(meta: AccountLockMetadata): Promise<boolean> {
+  let pidExists = false;
+  try {
+    process.kill(meta.pid, 0);
+    pidExists = true;
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? (err as { code?: string }).code : undefined;
+    if (code === "EPERM") {
+      pidExists = true;
+    } else {
+      return false;
+    }
+  }
+  if (!pidExists) return false;
+  if (meta.procStart) {
+    const liveStart = await readLinuxProcStart(meta.pid);
+    if (liveStart && liveStart !== meta.procStart) {
+      return false; // PID recycled by OS; original owner is dead.
+    }
+  }
+  return true;
+}
+
+// B2: Owner-fenced lock release — an old owner NEVER unlinks a lock owned by a different ownerId/inode.
+export async function releaseAccountLockFile(lockPath: string, ownerId: string, expectedIno: number): Promise<boolean> {
+  const current = await parseLockMetadata(lockPath);
+  if (!current) return false;
+  if (current.meta.ownerId !== ownerId || current.ino !== expectedIno) return false;
+  try {
+    await unlink(lockPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function tryReapDeadLock(root: string, lockPath: string, deadOwnerId: string, deadIno: number): Promise<void> {
+  const reapPath = join(root, ".account.reap");
+  const reapOwnerId = randomUUID();
+  const tmpReap = join(root, `.account.reap.tmp-${reapOwnerId}`);
+  const procStart = await readLinuxProcStart(process.pid);
+  const now = Date.now();
+  const reapMeta: AccountLockMetadata = {
+    ownerId: reapOwnerId,
+    pid: process.pid,
+    ...(procStart ? { procStart } : {}),
+    createdAt: now,
+    renewedAt: now,
+  };
+  let reapIno = -1;
+  let reapHeld = false;
   let fh: Awaited<ReturnType<typeof open>> | null = null;
   try {
-    fh = await open(auditPath, "a", 0o600);
-    await fh.writeFile(`${JSON.stringify(receipt)}\n`, "utf8");
+    fh = await open(tmpReap, "wx", 0o600);
+    await fh.writeFile(JSON.stringify(reapMeta), "utf8");
     await fh.sync();
+    const st = await fh.stat();
     await fh.close();
     fh = null;
-    await chmod(auditPath, 0o600);
+    reapIno = st.ino;
+    await link(tmpReap, reapPath);
+    reapHeld = true;
+    const current = await parseLockMetadata(lockPath);
+    if (current && current.meta.ownerId === deadOwnerId && current.ino === deadIno) {
+      if (!(await isLockOwnerAlive(current.meta))) {
+        await unlink(lockPath);
+      }
+    }
   } catch (err) {
     if (fh) {
       try { await fh.close(); } catch { /* ignore */ }
     }
-    throw err;
+    if (err && typeof err === "object" && (err as { code?: string }).code === "EEXIST") {
+      // Never age-steal a live reaper; only clean up a reaper whose PID is confirmed dead.
+      const existingReap = await parseLockMetadata(reapPath);
+      if (existingReap && !(await isLockOwnerAlive(existingReap.meta))) {
+        await releaseAccountLockFile(reapPath, existingReap.meta.ownerId, existingReap.ino);
+      }
+    }
+  } finally {
+    try { await unlink(tmpReap); } catch { /* ignore */ }
+    if (reapHeld) {
+      await releaseAccountLockFile(reapPath, reapOwnerId, reapIno);
+    }
   }
 }
 
@@ -288,42 +641,85 @@ async function withAccountLock<T>(root: string, accountIdHash: string, fn: () =>
   inProcessAccountLocks.set(accountIdHash, tail);
   await prev;
 
-  let lockPath: string | null = null;
+  const ownerId = randomUUID();
+  let heldLockPath: string | null = null;
+  let heldIno = -1;
+  let renewTimer: ReturnType<typeof setInterval> | null = null;
   try {
     await ensurePrivateDir(root);
-    const candidateLock = join(root, ".account.lock");
+    const lockPath = join(root, ".account.lock");
+    const procStart = await readLinuxProcStart(process.pid);
     const deadline = Date.now() + LOCK_WAIT_MS;
+
     while (true) {
+      const now = Date.now();
+      const tmpLock = join(root, `.account.lock.tmp-${ownerId}`);
+      const meta: AccountLockMetadata = {
+        ownerId,
+        pid: process.pid,
+        ...(procStart ? { procStart } : {}),
+        createdAt: now,
+        renewedAt: now,
+      };
+      let fh: Awaited<ReturnType<typeof open>> | null = null;
+      let acquired = false;
       try {
-        const fh = await open(candidateLock, "wx", 0o600);
-        await fh.writeFile(`${process.pid}\n`, "utf8");
+        fh = await open(tmpLock, "wx", 0o600);
+        await fh.writeFile(JSON.stringify(meta), "utf8");
+        await fh.sync();
+        const st = await fh.stat();
         await fh.close();
-        lockPath = candidateLock;
-        break;
+        fh = null;
+        await link(tmpLock, lockPath);
+        heldLockPath = lockPath;
+        heldIno = st.ino;
+        acquired = true;
       } catch (err) {
+        if (fh) {
+          try { await fh.close(); } catch { /* ignore */ }
+        }
         if (!err || typeof err !== "object" || (err as { code?: string }).code !== "EEXIST") {
           throw err;
         }
-        try {
-          const st = await stat(candidateLock);
-          if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-            await unlink(candidateLock);
-            continue;
-          }
-        } catch {
-          // Lock vanished concurrently; retry immediately.
+      } finally {
+        try { await unlink(tmpLock); } catch { /* ignore */ }
+      }
+
+      if (acquired) break;
+
+      // B2: Never age-steal a live owner's lock. Only reap when the recorded owner PID is confirmed dead.
+      const existing = await parseLockMetadata(lockPath);
+      if (existing) {
+        const alive = await isLockOwnerAlive(existing.meta);
+        if (!alive) {
+          await tryReapDeadLock(root, lockPath, existing.meta.ownerId, existing.ino);
           continue;
         }
-        if (Date.now() >= deadline) {
-          throw new PartnerHttpError(503, "account_busy", "Another request for this account is currently committing; retry safely.");
-        }
-        await new Promise((r) => setTimeout(r, 15));
       }
+      if (Date.now() >= deadline) {
+        throw new PartnerHttpError(503, "account_busy", "Another request for this account is currently committing; retry safely.");
+      }
+      await new Promise((r) => setTimeout(r, 20));
     }
+
+    // Renew lock mtime while alive (fenced to our exact ownerId & inode).
+    renewTimer = setInterval(() => {
+      void (async () => {
+        if (!heldLockPath) return;
+        const cur = await parseLockMetadata(heldLockPath);
+        if (cur && cur.meta.ownerId === ownerId && cur.ino === heldIno) {
+          const nowDate = new Date();
+          try { await utimes(heldLockPath, nowDate, nowDate); } catch { /* ignore */ }
+        }
+      })();
+    }, LOCK_RENEW_MS);
+    renewTimer.unref?.();
+
     return await fn();
   } finally {
-    if (lockPath) {
-      try { await unlink(lockPath); } catch { /* ignore */ }
+    if (renewTimer) clearInterval(renewTimer);
+    if (heldLockPath) {
+      await releaseAccountLockFile(heldLockPath, ownerId, heldIno);
     }
     releaseInProcess();
     if (inProcessAccountLocks.get(accountIdHash) === tail) {
@@ -335,28 +731,37 @@ async function withAccountLock<T>(root: string, accountIdHash: string, fn: () =>
 async function finalizeCommit(root: string, commit: PartnerCommitRecord): Promise<PartnerCommitRecord> {
   const sessionsDir = join(root, "sessions");
   const commitsDir = join(root, "commits");
+  const accountIdHash = commit.auditReceipt.accountIdHash;
   await ensurePrivateDir(sessionsDir);
   await ensurePrivateDir(commitsDir);
 
   // 1. Durable handoff FIRST (so no response or session ever claims a handoff without its durable file)
   if (commit.handoff) {
     const handoffsPath = join(root, "handoffs.json");
-    const prior = await readStrictJsonFile<HumanHandoffRecord[]>(handoffsPath, [], Array.isArray);
+    const prior = await readStrictJsonFile<HumanHandoffRecord[]>(
+      handoffsPath,
+      [],
+      (v) => isValidHandoffList(v, accountIdHash),
+    );
     if (!prior.some((h) => h.handoffId === commit.handoff!.handoffId)) {
       await writeAtomicPrivateJson(handoffsPath, [...prior, commit.handoff]);
     }
   }
 
-  // 2. Durable metadata-only audit receipt SECOND (idempotent by receiptId)
+  // 2. Durable atomic metadata-only audit receipt SECOND (with deterministic recovery of partial trailing append)
   const auditPath = join(root, "audit.jsonl");
-  await appendDurableAuditReceipt(auditPath, commit.auditReceipt);
+  await appendDurableAuditReceipt(auditPath, accountIdHash, commit.auditReceipt);
 
   // 3. Durable session record THIRD (idempotent by turnId / messageIdDigest)
   const sessionPath = join(sessionsDir, `${commit.sessionId}.json`);
-  const existingSess = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
+  const existingSess = await readStrictJsonFile<PartnerSessionRecord | null>(
+    sessionPath,
+    null,
+    (v) => isValidSessionRecord(v, accountIdHash, commit.sessionId),
+  );
   const baseSess: PartnerSessionRecord = existingSess ?? {
     sessionId: commit.sessionId,
-    accountIdHash: commit.turn.auditReceipt.accountIdHash,
+    accountIdHash,
     createdAt: commit.sessionCreatedAt,
     updatedAt: commit.turn.createdAt,
     turnCount: 0,
@@ -521,9 +926,13 @@ function syntheticExpansionCandidates(): readonly PartnerExpansionCandidate[] {
 async function loadAccountContext(options: AccountPartnerRuntimeOptions, principal: StudioPrincipal): Promise<AccountPartnerContext> {
   const root = tenantRoot(options, principal.accountId);
   const accountIdHash = hashAccountId(principal.accountId);
-  const goals = await readStrictJsonFile<PartnerGoal[]>(join(root, "goals.json"), [], Array.isArray);
-  const handoffs = await readStrictJsonFile<HumanHandoffRecord[]>(join(root, "handoffs.json"), [], Array.isArray);
-  const auditReceipts = await readStrictAuditReceipts(join(root, "audit.jsonl"));
+  const goals = await readStrictJsonFile<PartnerGoal[]>(join(root, "goals.json"), [], isValidGoalList);
+  const handoffs = await readStrictJsonFile<HumanHandoffRecord[]>(
+    join(root, "handoffs.json"),
+    [],
+    (v) => isValidHandoffList(v, accountIdHash),
+  );
+  const { receipts: auditReceipts } = await readStrictAuditReceipts(join(root, "audit.jsonl"), accountIdHash);
   return {
     account: {
       accountIdHash,
@@ -735,7 +1144,11 @@ async function handleChat(
     // B2: Check account-scoped idempotency commit journal BEFORE generating a new sessionId,
     // so first-turn lost-response retries and parallel duplicates resolve to the original session.
     const commitPath = join(commitsDir, `${messageIdDigest}.json`);
-    const existingCommit = await readStrictJsonFile<PartnerCommitRecord | null>(commitPath, null, isCommitRecord);
+    const existingCommit = await readStrictJsonFile<PartnerCommitRecord | null>(
+      commitPath,
+      null,
+      (v) => isValidCommitRecord(v, accountIdHash, messageIdDigest),
+    );
     if (existingCommit) {
       if (requestedSessionId && requestedSessionId !== existingCommit.sessionId) {
         throw new PartnerHttpError(
@@ -754,7 +1167,11 @@ async function handleChat(
     let existingSession: PartnerSessionRecord | null = null;
     if (requestedSessionId) {
       const sessionPath = join(sessionsDir, `${requestedSessionId}.json`);
-      existingSession = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
+      existingSession = await readStrictJsonFile<PartnerSessionRecord | null>(
+        sessionPath,
+        null,
+        (v) => isValidSessionRecord(v, accountIdHash, requestedSessionId),
+      );
       if (!existingSession) {
         throw new PartnerHttpError(404, "session_not_found", "Session not found for this account.");
       }
@@ -917,7 +1334,7 @@ async function handleCreateGoal(
   const accountIdHash = hashAccountId(principal.accountId);
   const nextGoal = await withAccountLock(root, accountIdHash, async (): Promise<PartnerGoal> => {
     const goalsPath = join(root, "goals.json");
-    const goals = await readStrictJsonFile<PartnerGoal[]>(goalsPath, [], Array.isArray);
+    const goals = await readStrictJsonFile<PartnerGoal[]>(goalsPath, [], isValidGoalList);
     const created: PartnerGoal = {
       id: `goal-${randomUUID().slice(0, 8)}`,
       title,
@@ -933,6 +1350,7 @@ async function handleCreateGoal(
 }
 
 async function listSessions(options: AccountPartnerRuntimeOptions, principal: StudioPrincipal): Promise<PartnerSessionSummary[]> {
+  const accountIdHash = hashAccountId(principal.accountId);
   const dir = join(tenantRoot(options, principal.accountId), "sessions");
   let files: string[] = [];
   try {
@@ -944,7 +1362,15 @@ async function listSessions(options: AccountPartnerRuntimeOptions, principal: St
   const summaries: PartnerSessionSummary[] = [];
   for (const name of files) {
     if (!name.endsWith(".json")) continue;
-    const rec = await readStrictJsonFile<PartnerSessionRecord | null>(join(dir, name), null, isSessionRecord);
+    const expectedSessionId = name.slice(0, -".json".length);
+    if (!SERVER_SESSION_ID_RE.test(expectedSessionId)) {
+      throw new PartnerHttpError(500, "corrupt_persisted_state", "Persisted session filename is invalid and was preserved without overwrite.");
+    }
+    const rec = await readStrictJsonFile<PartnerSessionRecord | null>(
+      join(dir, name),
+      null,
+      (v) => isValidSessionRecord(v, accountIdHash, expectedSessionId),
+    );
     if (!rec) continue;
     summaries.push({
       sessionId: rec.sessionId,
@@ -989,8 +1415,13 @@ export async function handleAccountPartnerRoute(
           "Session ID must be an opaque server-issued sess_<32 hex> identifier.",
         );
       }
+      const accountIdHash = hashAccountId(principal.accountId);
       const sessionPath = join(tenantRoot(options, principal.accountId), "sessions", `${rawSessionId}.json`);
-      const rec = await readStrictJsonFile<PartnerSessionRecord | null>(sessionPath, null, isSessionRecord);
+      const rec = await readStrictJsonFile<PartnerSessionRecord | null>(
+        sessionPath,
+        null,
+        (v) => isValidSessionRecord(v, accountIdHash, rawSessionId),
+      );
       if (!rec) {
         sendPartnerJson(response, 404, { error: "not_found", message: "Session not found for this account." });
         return true;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,6 +12,7 @@ import {
   containsPriceClaim,
 } from "@avirasphere/contracts";
 import { createMediaServer } from "./app.js";
+import { releaseAccountLockFile } from "./accountPartner.js";
 
 const SESSION_SECRET = "account-partner-test-session-secret-32-chars-min";
 const tempDirs: string[] = [];
@@ -539,5 +540,26 @@ describe("Avirasphere Account Partner canary boundaries", () => {
     expect(headersConf).toContain("frame-ancestors https://crm.avirasphere.com");
     expect(nginxConf).toContain("location ^~ /partner");
     expect(nginxRedirect).toContain("location ^~ /partner");
+  });
+
+  it("13. Fenced account lock release never unlinks a newer owner's lock", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "partner-fence-test-"));
+    tempDirs.push(dir);
+    const lockPath = join(dir, ".account.lock");
+    await writeFile(lockPath, JSON.stringify({
+      ownerId: "new-owner-b",
+      pid: process.pid,
+      createdAt: Date.now(),
+      renewedAt: Date.now(),
+    }), { mode: 0o600 });
+    const newStat = await stat(lockPath);
+
+    // Old owner with wrong ownerId or wrong inode MUST NOT unlink new owner's lock
+    expect(await releaseAccountLockFile(lockPath, "old-owner-a", newStat.ino)).toBe(false);
+    expect(await releaseAccountLockFile(lockPath, "new-owner-b", newStat.ino + 1)).toBe(false);
+    expect(await readFile(lockPath, "utf8")).toContain("new-owner-b");
+
+    // Matching ownerId + inode cleanly releases the lock
+    expect(await releaseAccountLockFile(lockPath, "new-owner-b", newStat.ino)).toBe(true);
   });
 });
